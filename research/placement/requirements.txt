@@ -1,0 +1,7 @@
+pulp>=2.8,<3.1
+shapely>=2.0,<3
+pyproj>=3.6,<4
+scikit-learn>=1.5,<2
+pandas>=2.2,<4
+numpy>=1.26,<3
+highspy>=1.7,<2

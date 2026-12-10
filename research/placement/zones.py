@@ -1,18 +1,8 @@
-# waqi_service.py - WITH SENSOR LOCATIONS FOR MAP DEPLOYMENT
-
-import requests
-import random
-import os
-
-WAQI_TOKEN = os.getenv("WAQI_API_KEY", "cf4a1a6815fac27dd20757d4052d8b516b847950")
-
-# COMPREHENSIVE BENGALURU ZONES WITH SENSOR DEPLOYMENT LOCATIONS
-# Each zone has 'sensor_locations' with specific landmarks for physical sensor placement
 BENGALURU_ZONES = [
     # ==================================================================
     # NORTH BENGALURU
     # ==================================================================
-    
+
     # Yelahanka Region
     {
         "name": "Yelahanka Old Town",
@@ -32,7 +22,7 @@ BENGALURU_ZONES = [
             {"name": "Yelahanka Lake Road", "landmark": "Lake Vicinity", "coords": [13.0905, 77.5980]}
         ]
     },
-    
+
     # Hebbal & Surroundings
     {
         "name": "Hebbal",
@@ -71,7 +61,7 @@ BENGALURU_ZONES = [
             {"name": "RT Nagar BEL Road", "landmark": "BEL Road Junction", "coords": [13.0220, 77.5945]}
         ]
     },
-    
+
     # Manyata Tech Park
     {
         "name": "Manyata Tech Park Main Gate",
@@ -92,11 +82,11 @@ BENGALURU_ZONES = [
             {"name": "Thanisandra Village", "landmark": "Village Center", "coords": [13.0545, 77.6195]}
         ]
     },
-    
+
     # ==================================================================
     # NORTHEAST BENGALURU
     # ==================================================================
-    
+
     # Banaswadi Region
     {
         "name": "Banaswadi",
@@ -135,7 +125,7 @@ BENGALURU_ZONES = [
             {"name": "Ramamurthy Nagar A Block", "landmark": "Residential Hub", "coords": [13.0085, 77.6795]}
         ]
     },
-    
+
     # Mahadevapura & Tech Parks
     {
         "name": "Mahadevapura",
@@ -164,11 +154,11 @@ BENGALURU_ZONES = [
             {"name": "Horamavu Agara", "landmark": "Residential Area", "coords": [13.0315, 77.6720]}
         ]
     },
-    
+
     # ==================================================================
     # EAST BENGALURU
     # ==================================================================
-    
+
     # Whitefield
     {
         "name": "Whitefield Main Road",
@@ -207,7 +197,7 @@ BENGALURU_ZONES = [
             {"name": "Varthur Lake Road", "landmark": "Lake Vicinity", "coords": [12.9335, 77.7515]}
         ]
     },
-    
+
     # Marathahalli
     {
         "name": "Marathahalli Bridge",
@@ -218,7 +208,7 @@ BENGALURU_ZONES = [
             {"name": "Marathahalli HAL Road", "landmark": "HAL Road Junction", "coords": [12.9555, 77.6975]}
         ]
     },
-    
+
     # Indiranagar
     {
         "name": "Indiranagar",
@@ -248,7 +238,7 @@ BENGALURU_ZONES = [
             {"name": "HAL 2nd Stage", "landmark": "Residential Area", "coords": [12.9745, 77.6450]}
         ]
     },
-    
+
     # Koramangala
     {
         "name": "Koramangala 5th Block",
@@ -277,11 +267,11 @@ BENGALURU_ZONES = [
             {"name": "Koramangala 80 Feet Road", "landmark": "80 Feet Road", "coords": [12.9365, 77.6235]}
         ]
     },
-    
+
     # ==================================================================
     # SOUTHEAST BENGALURU
     # ==================================================================
-    
+
     # Sarjapur Road
     {
         "name": "Sarjapur Road Main",
@@ -311,7 +301,7 @@ BENGALURU_ZONES = [
             {"name": "Kadubeesanahalli Main", "landmark": "Main Road", "coords": [12.9350, 77.6970]}
         ]
     },
-    
+
     # HSR Layout
     {
         "name": "HSR Layout Sector 1",
@@ -332,7 +322,7 @@ BENGALURU_ZONES = [
             {"name": "HSR ORR Junction", "landmark": "ORR Exit", "coords": [12.9088, 77.6410]}
         ]
     },
-    
+
     # BTM Layout
     {
         "name": "BTM Layout 2nd Stage",
@@ -353,11 +343,11 @@ BENGALURU_ZONES = [
             {"name": "Madiwala Police Station", "landmark": "Police Station Road", "coords": [12.9125, 77.6165]}
         ]
     },
-    
+
     # ==================================================================
     # SOUTH BENGALURU
     # ==================================================================
-    
+
     # Jayanagar
     {
         "name": "Jayanagar 4th Block",
@@ -386,7 +376,7 @@ BENGALURU_ZONES = [
             {"name": "South End Circle Main Road", "landmark": "Main Circle", "coords": [12.9420, 77.5950]}
         ]
     },
-    
+
     # JP Nagar
     {
         "name": "JP Nagar 1st Phase",
@@ -406,7 +396,7 @@ BENGALURU_ZONES = [
             {"name": "JP Nagar 7th Phase Main", "landmark": "Main Road", "coords": [12.8910, 77.5870]}
         ]
     },
-    
+
     # Banashankari
     {
         "name": "Banashankari 2nd Stage",
@@ -426,7 +416,7 @@ BENGALURU_ZONES = [
             {"name": "IIMB Road", "landmark": "IIM Bangalore Road", "coords": [12.9198, 77.5380]}
         ]
     },
-    
+
     # Basavanagudi
     {
         "name": "Basavanagudi",
@@ -437,11 +427,11 @@ BENGALURU_ZONES = [
             {"name": "Bull Temple Road", "landmark": "Bull Temple", "coords": [12.9438, 77.5755]}
         ]
     },
-    
+
     # ==================================================================
     # SOUTHWEST BENGALURU
     # ==================================================================
-    
+
     # Electronic City
     {
         "name": "Electronic City Phase 1",
@@ -462,7 +452,7 @@ BENGALURU_ZONES = [
             {"name": "Electronic City Phase 2 Main", "landmark": "Phase 2 Main Road", "coords": [12.8398, 77.6770]}
         ]
     },
-    
+
     # Bannerghatta Road
     {
         "name": "Bannerghatta Road Main",
@@ -482,11 +472,11 @@ BENGALURU_ZONES = [
             {"name": "Gottigere Village", "landmark": "Village Center", "coords": [12.8765, 77.6065]}
         ]
     },
-    
+
     # ==================================================================
     # WEST BENGALURU
     # ==================================================================
-    
+
     # Rajajinagar
     {
         "name": "Rajajinagar",
@@ -506,7 +496,7 @@ BENGALURU_ZONES = [
             {"name": "Mahalaxmi Layout Main Road", "landmark": "Main Road", "coords": [12.9765, 77.5395]}
         ]
     },
-    
+
     # Malleshwaram
     {
         "name": "Malleshwaram",
@@ -518,7 +508,7 @@ BENGALURU_ZONES = [
             {"name": "Malleshwaram Circle", "landmark": "Main Circle", "coords": [13.0020, 77.5670]}
         ]
     },
-    
+
     # Peenya Industrial Area
     {
         "name": "Peenya Industrial Area",
@@ -530,7 +520,7 @@ BENGALURU_ZONES = [
             {"name": "Peenya BMTC Depot", "landmark": "Bus Depot", "coords": [13.0335, 77.5125]}
         ]
     },
-    
+
     # Yeshwanthpur
     {
         "name": "Yeshwanthpur",
@@ -541,7 +531,7 @@ BENGALURU_ZONES = [
             {"name": "Yeshwanthpur Industrial Area", "landmark": "Industrial Zone", "coords": [13.0250, 77.5325]}
         ]
     },
-    
+
     # Vijayanagar
     {
         "name": "Vijayanagar",
@@ -552,11 +542,11 @@ BENGALURU_ZONES = [
             {"name": "Vijayanagar Chord Road", "landmark": "Chord Road Junction", "coords": [12.9716, 77.5322]}
         ]
     },
-    
+
     # ==================================================================
     # CENTRAL BENGALURU
     # ==================================================================
-    
+
     # MG Road & Brigade
     {
         "name": "MG Road",
@@ -586,7 +576,7 @@ BENGALURU_ZONES = [
             {"name": "Shivajinagar Hospital Road", "landmark": "Hospital Area", "coords": [12.9795, 77.6005]}
         ]
     },
-    
+
     # Cubbon Park Area
     {
         "name": "Vidhana Soudha",
@@ -598,118 +588,3 @@ BENGALURU_ZONES = [
         ]
     },
 ]
-
-def generate_fallback_data():
-    """Generate realistic fallback AQI data"""
-    zones = []
-    
-    for zone in BENGALURU_ZONES:
-        base_pm25 = random.uniform(60, 150)
-        
-        if zone['traffic'] == 'High':
-            pm25 = base_pm25 * random.uniform(1.1, 1.3)
-        elif zone['traffic'] == 'Medium':
-            pm25 = base_pm25 * random.uniform(0.9, 1.1)
-        else:
-            pm25 = base_pm25 * random.uniform(0.7, 0.9)
-        
-        zones.append({
-            'name': zone['name'],
-            'pm25': round(pm25, 1),
-            'traffic': zone['traffic'],
-            'center': zone['center']
-        })
-    
-    return {
-        'source': 'fallback',
-        'zones': zones,
-        'timestamp': 'simulated'
-    }
-
-def fetch_live_aqi():
-    """Fetch live AQI data from WAQI API"""
-    try:
-        url = f"https://api.waqi.info/feed/bangalore/?token={WAQI_TOKEN}"
-        response = requests.get(url, timeout=10)
-        
-        if response.status_code == 200:
-            data = response.json()
-            
-            if data.get('status') == 'ok':
-                aqi_data = data['data']
-                iaqi = aqi_data.get('iaqi', {})
-                
-                if 'pm25' in iaqi:
-                    base_pm25 = iaqi['pm25'].get('v', 75)
-                elif 'aqi' in aqi_data:
-                    base_pm25 = aqi_data['aqi'] * 0.8
-                else:
-                    base_pm25 = 75
-                
-                print(f"✓ WAQI API: Base PM2.5 = {base_pm25}")
-                
-                zones = []
-                for zone in BENGALURU_ZONES:
-                    variation = random.uniform(0.7, 1.3)
-                    if zone['traffic'] == 'High':
-                        variation *= 1.2
-                    elif zone['traffic'] == 'Low':
-                        variation *= 0.8
-                    
-                    zone_pm25 = base_pm25 * variation
-                    
-                    zones.append({
-                        'name': zone['name'],
-                        'pm25': round(zone_pm25, 1),
-                        'traffic': zone['traffic'],
-                        'center': zone['center']
-                    })
-                
-                return {
-                    'source': 'waqi_api',
-                    'zones': zones,
-                    'timestamp': aqi_data.get('time', {}).get('s', 'unknown'),
-                    'base_aqi': round(base_pm25, 1)
-                }
-        
-        print(f"⚠ WAQI API returned {response.status_code}, using fallback")
-        return generate_fallback_data()
-        
-    except Exception as e:
-        print(f"⚠ WAQI API error: {e}, using fallback")
-        return generate_fallback_data()
-
-def get_zone_aqi(zone_name):
-    """Get AQI for a specific zone"""
-    data = fetch_live_aqi()
-    zone = next((z for z in data['zones'] if z['name'].lower() == zone_name.lower()), None)
-    return zone
-
-if __name__ == "__main__":
-    print("Testing WAQI service with sensor locations...")
-    data = fetch_live_aqi()
-    print(f"\n✓ Source: {data['source']}")
-    print(f"✓ Total zones: {len(data['zones'])}")
-    
-    if 'base_aqi' in data:
-        print(f"✓ Base AQI: {data['base_aqi']}")
-    
-    # Show sample zones with sensor locations
-    print(f"\n📍 Sample zones with sensor deployment locations:")
-    for zone_data in BENGALURU_ZONES[:5]:
-        print(f"\n  Zone: {zone_data['name']}")
-        print(f"  Traffic: {zone_data['traffic']}")
-        print(f"  Center: {zone_data['center']}")
-        print(f"  Sensor Locations:")
-        for loc in zone_data.get('sensor_locations', []):
-            print(f"    - {loc['name']}")
-            print(f"      Landmark: {loc['landmark']}")
-            print(f"      Coords: {loc['coords']}")
-    
-    # Count total possible sensor locations
-    total_locations = sum(len(z.get('sensor_locations', [])) for z in BENGALURU_ZONES)
-    print(f"\n" + "="*60)
-    print(f"✓ Total zones defined: {len(BENGALURU_ZONES)}")
-    print(f"✓ Total sensor deployment locations available: {total_locations}")
-    print(f"✓ Average locations per zone: {total_locations/len(BENGALURU_ZONES):.1f}")
-    print("="*60)

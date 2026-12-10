@@ -37,3 +37,9 @@ jobs:
           path: site
       - id: pages
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # GitHub sometimes can't see the artifact for a few seconds after the upload.
+      - if: steps.pages.outcome == 'failure'
+        run: sleep 45
+      - if: steps.pages.outcome == 'failure'
+        uses: actions/deploy-pages@v4

@@ -4,46 +4,73 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Atmos · Air quality across India, now and next</title>
-<meta name="description" content="Live AQI from 450+ stations across India and a 5-day forecast corrected against those stations, for any street you search.">
+<meta name="description" content="Live AQI from 600+ stations across India and a 5-day forecast corrected against those stations, for any street you search.">
 <meta name="theme-color" content="#f4f1ea">
+<meta name="color-scheme" content="light dark">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta property="og:title" content="Atmos">
 <meta property="og:description" content="Air quality across India, now and next.">
 <meta property="og:image" content="https://atmos.nyxenn.xyz/icons/icon-512.png">
+<script>document.documentElement.dataset.theme = localStorage.getItem("atmos:theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<header class="top">
-  <a class="brand" href="./">atmos</a>
+<body data-view="now">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="8"/><path d="M12 1.5V4M12 20v2.5M1.5 12H4M20 12h2.5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5V4M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></symbol>
+  <symbol id="i-india" viewBox="0 0 24 24"><path d="M5 20v-9M10.5 20V5M16 20v-6M21 20H3"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-2.9-5.4 2.9 1.1-6-4.5-4.2 6.1-.8z"/></symbol>
+</svg>
+
+<header class="bar">
+  <a class="brand" href="./" aria-label="Atmos"><img src="faces/blissful.svg" alt="" width="30" height="30"><span>atmos</span></a>
   <form class="search" id="search" role="search" autocomplete="off">
-    <input id="q" type="search" placeholder="Search any street, area or city in India" aria-label="Search places">
+    <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+    <input id="q" type="search" placeholder="Search a street, area or city" aria-label="Search places in India" enterkeyhint="search">
     <ul id="results" role="listbox" hidden></ul>
   </form>
-  <button class="pill" id="locate" type="button">Use my location</button>
+  <button class="icon" id="locate" type="button" aria-label="Use my location" title="Use my location"><svg class="ic"><use href="#i-locate"/></svg></button>
+  <button class="icon" id="theme" type="button" aria-label="Switch light or dark" title="Light or dark"><svg class="ic"><use href="#i-moon"/></svg></button>
 </header>
 <nav class="saved" id="saved" aria-label="Saved places"></nav>
 
-<main class="grid">
-  <section class="card hero" id="hero" aria-live="polite"><div class="skeleton"></div></section>
-  <section class="card hours" id="hours"><h2>Next 48 hours</h2><div class="skeleton"></div></section>
-  <section class="card days" id="days"><h2>Next 5 days</h2><div class="skeleton"></div></section>
-  <section class="card pollutants" id="pollutants"><h2>What's in the air</h2><div class="skeleton"></div></section>
-  <section class="card nearby" id="nearby"><h2>Stations near you</h2><div class="skeleton"></div></section>
-  <section class="card map" id="mapcard"><div id="map" aria-label="Map of air quality stations across India"></div><div class="legend" id="legend"></div></section>
-  <section class="card india" id="india"><h2>India right now</h2><div class="skeleton"></div></section>
-  <section class="card skill" id="skill"><h2>How good is this forecast?</h2><div class="skeleton"></div></section>
+<main class="wrap">
+  <div class="col" data-view="now">
+    <section class="hero" id="hero" aria-live="polite"><div class="skeleton tall"></div></section>
+    <section class="panel" id="hours"><div class="skeleton"></div></section>
+    <section class="panel" id="days"><div class="skeleton"></div></section>
+    <div class="pair">
+      <section class="panel" id="pollutants"><div class="skeleton"></div></section>
+      <section class="panel" id="nearby"><div class="skeleton"></div></section>
+    </div>
+  </div>
+  <div class="col side">
+    <section class="mapbox" id="mapcard" data-view="map"><div id="map" aria-label="Map of air quality stations across India"></div><div class="legend" id="legend"></div></section>
+    <section class="panel" id="india" data-view="india"><div class="skeleton"></div></section>
+    <section class="panel" id="skill" data-view="india"><div class="skeleton"></div></section>
+    <footer class="foot" data-view="india">
+      <p>Readings from the <a href="https://waqi.info/">World Air Quality Index Project</a> (CPCB, state boards, partner networks). Forecast: <a href="https://atmosphere.copernicus.eu/">Copernicus CAMS</a> via <a href="https://open-meteo.com/">Open-Meteo</a>, CC BY 4.0. Map &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Faces: <a href="https://winkfold.akoder.xyz">Winkfold</a>, MIT.</p>
+      <p>US EPA AQI scale. <a href="https://github.com/ManasDasri/Atmos">Source</a> · <a href="https://github.com/ManasDasri/Atmos/tree/main/research/placement">Sensor placement research</a></p>
+    </footer>
+  </div>
 </main>
 
-<footer class="foot">
-  <p>Readings: <a href="https://waqi.info/">World Air Quality Index Project</a>, from CPCB, state boards and partner networks. Forecast model: <a href="https://atmosphere.copernicus.eu/">Copernicus CAMS</a> via <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). Map &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Faces: <a href="https://winkfold.akoder.xyz">Winkfold</a> (MIT).</p>
-  <p>AQI is the US EPA scale. Atmos corrects the CAMS forecast with the latest station readings nearby; how much that helps is measured every hour above. <a href="https://github.com/ManasDasri/Atmos">Source</a> · <a href="https://github.com/ManasDasri/Atmos/tree/main/research/placement">Sensor placement research</a></p>
-</footer>
+<nav class="tabs" aria-label="Views">
+  <button type="button" data-tab="now" aria-current="page"><svg class="ic"><use href="#i-pin"/></svg>Here</button>
+  <button type="button" data-tab="map"><svg class="ic"><use href="#i-map"/></svg>Map</button>
+  <button type="button" data-tab="india"><svg class="ic"><use href="#i-india"/></svg>India</button>
+</nav>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script type="module" src="app.js"></script>

@@ -83,7 +83,7 @@ function estimate(p, model) {
     aqi = cur?.aqi ?? null;
     source = "No ground station within 40 km, so this is the CAMS model alone.";
   }
-  return { aqi, source, near, hours: hours.filter((h) => lead(h) >= 0), r, closest };
+  return { aqi, source, near, hours: hours.filter((h) => h.t.getTime() >= nowH * 3.6e6), r, closest };
 }
 
 function bestWindow(hours) {
@@ -97,39 +97,70 @@ function bestWindow(hours) {
   return best;
 }
 
+const svgIcon = (id) => `<svg class="ic"><use href="#i-${id}"/></svg>`;
+const dayName = (d, i) => (i === 0 ? "Today" : d.toLocaleDateString("en-IN", { weekday: "short" }));
+
 function renderHero(p, est) {
   const c = est.aqi == null ? null : cat(est.aqi);
   const hero = $("#hero");
-  hero.className = `card hero ${cls(est.aqi)}`;
-  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(hero).backgroundColor;
+  hero.className = `hero ${cls(est.aqi)}`;
   const best = bestWindow(est.hours);
   const saved = savedPlaces().some((s) => s.name === p.name);
   hero.innerHTML = `
-    <div class="place">
-      <div><h1>${esc(p.name)}</h1><p>${esc(p.admin || "")}</p></div>
-      <button class="star" type="button" aria-pressed="${saved}">${saved ? "Saved" : "Save"}</button>
+    <div class="top">
+      <div><h1>${esc(p.name)}</h1>${p.admin ? `<p>${esc(p.admin)}</p>` : ""}</div>
+      <button class="star" type="button" aria-pressed="${saved}" aria-label="${saved ? "Remove from saved" : "Save this place"}">${svgIcon("star")}</button>
     </div>
-    <img class="face" src="faces/${face(est.aqi)}.svg" alt="" width="190" height="190">
-    <div class="reading">
-      <div class="aqi num">${est.aqi ?? "--"}</div>
-      <div class="label"><b>${c ? esc(c.label) : "No data"}</b><span>US AQI</span></div>
+    <div class="main">
+      <div class="aqi">${est.aqi ?? "--"}</div>
+      <img class="face" src="faces/${face(est.aqi)}.svg" alt="${c ? esc(c.label) : "No data"}" width="150" height="150">
     </div>
+    <div class="tag"><b>${c ? esc(c.label) : "No data"}</b>US AQI</div>
     <p class="advice">${c ? esc(c.advice) : "We couldn't get a reading for this spot."}</p>
-    ${best ? `<div class="best"><span>Best time outside:</span><b>${hourLabel(best.from)}&ndash;${hourLabel(best.to)}</b><span class="num">~${Math.round(best.v)}</span></div>` : ""}
-    <p class="source">${est.source}</p>`;
-  hero.querySelector(".star").onclick = () => toggleSaved(p, est.aqi);
+    <div class="facts">
+      ${best ? `<div class="best"><span>Best time outside</span><b>${hourLabel(best.from)}&ndash;${hourLabel(best.to)}</b><span class="num">around ${Math.round(best.v)}</span></div>` : ""}
+      <p class="source">${est.source}</p>
+    </div>`;
+  hero.querySelector(".star").onclick = () => toggleSaved(p);
   document.title = est.aqi == null ? "Atmos" : `${est.aqi} · ${p.name} · Atmos`;
+  syncThemeColor();
+}
+
+function smooth(pts) {
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [p0, p1, p2, p3] = [pts[i - 1] || pts[i], pts[i], pts[i + 1], pts[i + 2] || pts[i + 1]];
+    d += ` C${p1[0] + (p2[0] - p0[0]) / 6},${p1[1] + (p2[1] - p0[1]) / 6} ${p2[0] - (p3[0] - p1[0]) / 6},${p2[1] - (p3[1] - p1[1]) / 6} ${p2[0]},${p2[1]}`;
+  }
+  return d;
 }
 
 function renderHours(est) {
   const hrs = est.hours.slice(0, 48);
-  const max = Math.max(150, ...hrs.map((h) => h.aqi));
-  const bars = hrs.map((h, i) => `<div class="bar ${cls(h.aqi)} ${i === 0 ? "now" : ""}" style="height:${Math.max(4, (h.aqi / max) * 100)}%" data-tip="${hourLabel(h.t)} · ${h.aqi}"></div>`).join("");
-  const axis = hrs.map((h, i) => `<span>${i % 6 === 0 ? (i === 0 ? "now" : hourLabel(h.t)) : ""}</span>`).join("");
+  const W = 46, H = 96, width = hrs.length * W;
+  const vals = hrs.map((h) => h.aqi);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = Math.max(0, 60 - (hi - lo)) / 2;
+  lo = Math.max(0, lo - pad - 8); hi += pad + 8;
+  const pts = hrs.map((h, i) => [i * W + W / 2, H - ((h.aqi - lo) / (hi - lo)) * H]);
+  const line = smooth(pts);
+  const stops = hrs.map((h, i) => `<stop offset="${((i + 0.5) / hrs.length).toFixed(4)}" style="stop-color:var(--${cat(h.aqi).key})"/>`).join("");
   const peak = hrs.reduce((a, b) => (b.aqi > a.aqi ? b : a), hrs[0]);
+  const low = hrs.reduce((a, b) => (b.aqi < a.aqi ? b : a), hrs[0]);
+  const when = (h) => `${hourLabel(h.t)} ${h.t.toLocaleDateString("en-IN", { weekday: "short" })}`;
   $("#hours").innerHTML = `
-    <div class="meta"><h2>Next 48 hours</h2><p>Peak ${peak.aqi} around ${hourLabel(peak.t)} ${peak.t.toLocaleDateString("en-IN", { weekday: "short" })}</p></div>
-    <div class="bars">${bars}</div><div class="axis">${axis}</div>`;
+    <div class="head"><h2>Next 48 hours</h2><p>High ${peak.aqi} at ${when(peak)} · low ${low.aqi} at ${when(low)}</p></div>
+    <div class="strip"><div class="lane" style="--w:${W}px;width:${width}px">
+      <div class="hrs">${hrs.map((h, i) => (i === 0 ? `<span class="day">Now</span>` : h.t.getHours() === 0 ? `<span class="day">${h.t.toLocaleDateString("en-IN", { weekday: "short" })}</span>` : `<span>${hourLabel(h.t)}</span>`)).join("")}</div>
+      <svg width="${width}" height="${H + 8}" viewBox="0 -4 ${width} ${H + 8}" aria-hidden="true">
+        <defs><linearGradient id="hg" x1="0" x2="${width}" gradientUnits="userSpaceOnUse">${stops}</linearGradient></defs>
+        <g class="grid">${hrs.map((h, i) => (h.t.getHours() === 0 ? `<line x1="${i * W}" x2="${i * W}" y1="-4" y2="${H + 4}"/>` : "")).join("")}</g>
+        <path class="area" d="${line} L${pts.at(-1)[0]},${H + 4} L${pts[0][0]},${H + 4} Z" fill="url(#hg)"/>
+        <path d="${line}" fill="none" stroke="url(#hg)" stroke-width="3.5" stroke-linecap="round"/>
+        <circle class="now" cx="${pts[0][0]}" cy="${pts[0][1]}" r="6"/>
+      </svg>
+      <div class="vals">${hrs.map((h) => `<span>${h.aqi}</span>`).join("")}</div>
+    </div></div>`;
 }
 
 function renderDays(est) {
@@ -139,13 +170,15 @@ function renderDays(est) {
     if (!days.has(k)) days.set(k, []);
     days.get(k).push(h.aqi);
   }
-  const cards = [...days].slice(0, 5).map(([k, v], i) => {
-    const max = Math.max(...v), min = Math.min(...v);
-    const d = new Date(k);
-    const name = i === 0 ? "Today" : d.toLocaleDateString("en-IN", { weekday: "short" });
-    return `<div class="day ${cls(max)}"><span class="d">${name}</span>${faceImg(max)}<span class="v num">${max}</span><span class="rng num">low ${min}</span><span class="sw"></span></div>`;
-  }).join("");
-  $("#days").innerHTML = `<h2>Next 5 days <span class="note" style="margin:0 0 0 6px">daily peak</span></h2><div class="dayrow">${cards}</div>`;
+  const list = [...days].slice(0, 5).map(([k, v]) => ({ d: new Date(k), lo: Math.min(...v), hi: Math.max(...v) }));
+  const lo = Math.min(...list.map((x) => x.lo)), hi = Math.max(...list.map((x) => x.hi));
+  const pos = (v) => (hi === lo ? 0 : ((v - lo) / (hi - lo)) * 100);
+  const rows = list.map((x, i) => `<li>
+      <span class="d">${dayName(x.d, i)}</span>${faceImg(x.hi, cat(x.hi).label)}
+      <span class="lo num">${x.lo}</span>
+      <span class="range"><i style="left:${pos(x.lo)}%;right:${100 - pos(x.hi)}%;--from:var(--${cat(x.lo).key});--to:var(--${cat(x.hi).key})"></i></span>
+      <span class="hi num">${x.hi}</span></li>`).join("");
+  $("#days").innerHTML = `<div class="head"><h2>Next 5 days</h2><p>Daily low and high</p></div><ul class="days">${rows}</ul>`;
 }
 
 function renderPollutants(est) {
@@ -154,12 +187,12 @@ function renderPollutants(est) {
     $("#pollutants").innerHTML = `<h2>What's in the air</h2><p class="note">No station within ${NEAR_KM} km reports a pollutant breakdown.</p>`;
     return;
   }
-  const tiles = Object.entries(POLLS).filter(([k]) => s.p[k] != null).map(([k, label]) => {
+  const rows = Object.entries(POLLS).filter(([k]) => s.p[k] != null).map(([k, label]) => {
     const v = Math.round(s.p[k]);
-    return `<div class="poll ${cls(v)} ${s.dom === k ? "dom" : ""}"><div class="k"><span>${label}</span>${s.dom === k ? "<span>main</span>" : ""}</div><div class="v num">${v}</div><div class="track"><div class="fill" style="width:${Math.min(100, (v / 300) * 100)}%"></div></div></div>`;
+    return `<li class="${cls(v)} ${s.dom === k ? "dom" : ""}"><span class="k">${label}</span><span class="track"><span class="fill" style="width:${Math.max(2, Math.min(100, (v / 300) * 100))}%"></span></span><span class="v num">${v}</span></li>`;
   }).join("");
-  $("#pollutants").innerHTML = `<h2>What's in the air</h2><div class="polls">${tiles}</div>
-    <p class="note">Index per pollutant at ${esc(s.name)} (${fmtKm(s.d)} away), on the same US AQI scale. The highest one sets the AQI.</p>`;
+  $("#pollutants").innerHTML = `<h2>What's in the air</h2><ul class="polls">${rows}</ul>
+    <p class="note">Index per pollutant at ${esc(s.name)}, ${fmtKm(s.d)} away. The highest one sets the AQI.</p>`;
 }
 
 function stationRow(s, sub) {
@@ -168,7 +201,7 @@ function stationRow(s, sub) {
 
 function renderNearby(est) {
   const rows = est.near.slice(0, 6).map((s) => stationRow(s, `${fmtKm(s.d)} · ${ago(s.t)}`)).join("");
-  $("#nearby").innerHTML = `<h2>Stations near you</h2>${rows ? `<ul class="list">${rows}</ul>` : `<p class="note">No stations within ${NEAR_KM} km. Readings here come from the forecast model.</p>`}`;
+  $("#nearby").innerHTML = `<h2>Stations nearby</h2>${rows ? `<ul class="list">${rows}</ul>` : `<p class="note">No stations within ${NEAR_KM} km. Readings here come from the forecast model.</p>`}`;
 }
 
 function renderIndia() {
@@ -181,11 +214,14 @@ function renderIndia() {
   const cities = [...by].map(([city, ss]) => {
     const aqi = Math.round(ss.reduce((a, s) => a + s.aqi, 0) / ss.length);
     const c = ss.reduce((a, s) => ({ lat: a.lat + s.lat / ss.length, lon: a.lon + s.lon / ss.length }), { lat: 0, lon: 0 });
-    return { name: city, city: "", aqi, lat: c.lat, lon: c.lon, n: ss.length };
+    return { name: city.replace(/^\((.*)\)$/, "$1"), city: "", aqi, lat: c.lat, lon: c.lon, n: ss.length };
   }).sort((a, b) => b.aqi - a.aqi);
-  const list = (arr) => `<ul class="list">${arr.map((c) => stationRow(c, `${c.n} station${c.n > 1 ? "s" : ""} averaged`)).join("")}</ul>`;
-  $("#india").innerHTML = `<h2>India right now <span class="note" style="margin:0 0 0 6px">${data.stations.length} stations · updated ${ago(data.updated)}</span></h2>
-    <div class="cols"><div><h3>Most polluted</h3>${list(cities.slice(0, 6))}</div><div><h3>Cleanest</h3>${list(cities.slice(-6).reverse())}</div></div>`;
+  const list = (arr) => `<ul class="list">${arr.map((c) => stationRow(c, `${c.n} station${c.n > 1 ? "s" : ""}`)).join("")}</ul>`;
+  const counts = CATS.map((c) => ({ c, n: data.stations.filter((s) => cat(s.aqi) === c).length })).filter((x) => x.n);
+  $("#india").innerHTML = `<div class="head"><h2>India right now</h2><p>${data.stations.length} stations · updated ${ago(data.updated)}</p></div>
+    <div class="mix" role="img" aria-label="Stations by category">${counts.map((x) => `<i class="c-${x.c.key}" style="flex:${x.n}"></i>`).join("")}</div>
+    <div class="mixkey">${counts.map((x) => `<span class="c-${x.c.key}">${esc(x.c.label)} ${x.n}</span>`).join("")}</div>
+    <div class="india-cols"><div><h3>Most polluted</h3>${list(cities.slice(0, 6))}</div><div><h3>Cleanest</h3>${list(cities.slice(-6).reverse())}</div></div>`;
 }
 
 async function renderSkill() {
@@ -215,12 +251,16 @@ async function renderSkill() {
 function initMap() {
   map = L.map("map", { zoomControl: false, attributionControl: true, minZoom: 4, worldCopyJump: false }).setView([22.5, 79], 5);
   L.control.zoom({ position: "topright" }).addTo(map);
+  map.attributionControl.setPrefix(false);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
   layer = L.layerGroup().addTo(map);
-  map.on("click", (e) => setPlace({ lat: e.latlng.lat, lon: e.latlng.lng, name: "Dropped pin", admin: `${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)}` }));
+  map.on("click", (e) => {
+    setPlace({ lat: e.latlng.lat, lon: e.latlng.lng, name: "Dropped pin", admin: `${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)}` }, { fly: false });
+    setView("now");
+  });
   $("#legend").innerHTML = CATS.map((c, i) => `<span class="c-${c.key}">${i === 5 ? "300+" : c.max}</span>`).join("");
 }
 
@@ -229,18 +269,22 @@ function drawStations() {
   for (const s of data.stations) {
     const icon = L.divIcon({ className: "", html: `<div class="mk ${cls(s.aqi)}">${s.aqi}</div>`, iconSize: [30, 30] });
     L.marker([s.lat, s.lon], { icon, title: `${s.name}: ${s.aqi}` })
-      .on("click", () => setPlace({ lat: s.lat, lon: s.lon, name: s.name, admin: s.city }))
+      .on("click", () => { setPlace({ lat: s.lat, lon: s.lon, name: s.name, admin: s.city }, { fly: false }); setView("now"); })
       .addTo(layer);
   }
 }
 
 async function setPlace(p, { fly = true } = {}) {
   place = p;
+  renderSaved();
   localStorage.setItem("atmos:place", JSON.stringify(p));
   history.replaceState(null, "", `#${p.lat.toFixed(4)},${p.lon.toFixed(4)},${encodeURIComponent(p.name)}`);
   if (hereMarker) hereMarker.remove();
   hereMarker = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: "", html: '<div class="mk here"></div>', iconSize: [18, 18] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
-  if (fly) map.flyTo([p.lat, p.lon], Math.max(map.getZoom(), 11), { duration: 0.8 });
+  if (fly) {
+    const z = Math.max(map.getZoom(), 11);
+    if (map.getSize().x) map.flyTo([p.lat, p.lon], z, { duration: 0.8 }); else map.setView([p.lat, p.lon], z, { animate: false });
+  }
   const q = new URLSearchParams({ latitude: p.lat, longitude: p.lon, hourly: "us_aqi", forecast_days: 5, timezone: "auto" });
   let model;
   try {
@@ -273,8 +317,22 @@ function toggleSaved(p) {
 function renderSaved() {
   $("#saved").innerHTML = savedPlaces().map((p, i) => {
     const s = nearby(p)[0];
-    return `<button class="chip" type="button" data-i="${i}"><span class="dot num ${cls(s?.aqi)}">${s?.aqi ?? "--"}</span>${esc(p.name)}</button>`;
+    return `<button class="chip ${place?.name === p.name ? "on" : ""}" type="button" data-i="${i}"><span class="sq num ${cls(s?.aqi)}">${s?.aqi ?? "--"}</span>${esc(p.name)}</button>`;
   }).join("");
+}
+
+function syncThemeColor() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  $("#theme").innerHTML = svgIcon(dark ? "sun" : "moon");
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.body).backgroundColor;
+}
+
+function setView(v) {
+  document.body.dataset.view = v;
+  for (const b of document.querySelectorAll(".tabs button")) b.toggleAttribute("aria-current", b.dataset.tab === v);
+  document.querySelector(".tabs [aria-current]")?.setAttribute("aria-current", "page");
+  scrollTo({ top: 0 });
+  if (v === "map") requestAnimationFrame(() => map.invalidateSize());
 }
 
 function wireUI() {
@@ -282,8 +340,11 @@ function wireUI() {
     const row = e.target.closest(".row");
     if (row) {
       setPlace({ lat: +row.dataset.lat, lon: +row.dataset.lon, name: row.dataset.name, admin: row.dataset.admin });
-      $("#hero").scrollIntoView({ behavior: "smooth", block: "start" });
+      if (document.body.dataset.view !== "now") setView("now");
+      else scrollTo({ top: 0, behavior: "smooth" });
     }
+    const tab = e.target.closest("[data-tab]");
+    if (tab) setView(tab.dataset.tab);
     const chip = e.target.closest(".chip");
     if (chip) setPlace(savedPlaces()[+chip.dataset.i]);
     if (!e.target.closest(".search")) $("#results").hidden = true;
@@ -295,6 +356,7 @@ function wireUI() {
     $("#q").value = "";
     $("#q").blur();
     setPlace({ lat: r.latitude, lon: r.longitude, name: r.name, admin: [r.admin2, r.admin1].filter(Boolean).join(", ") });
+    setView("now");
   };
   $("#q").addEventListener("input", (e) => {
     clearTimeout(timer);
@@ -320,6 +382,13 @@ function wireUI() {
     if (results[0]) pick(results[0]);
   });
 
+  $("#theme").onclick = () => {
+    const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    localStorage.setItem("atmos:theme", t);
+    syncThemeColor();
+  };
+
   $("#locate").onclick = () => {
     if (!navigator.geolocation) return toast("Location isn't available in this browser.");
     navigator.geolocation.getCurrentPosition(
@@ -327,6 +396,7 @@ function wireUI() {
         const p = { lat: coords.latitude, lon: coords.longitude };
         const s = nearby(p)[0];
         setPlace({ ...p, name: "Your location", admin: s ? `Near ${s.name}${s.city ? ", " + s.city : ""}` : "" });
+        setView("now");
       },
       () => toast("Location permission was denied. Search for a place instead."),
       { enableHighAccuracy: true, timeout: 10000 },
@@ -353,6 +423,7 @@ async function refresh() {
 
 initMap();
 wireUI();
+syncThemeColor();
 await refresh();
 setPlace(initialPlace());
 renderSkill();

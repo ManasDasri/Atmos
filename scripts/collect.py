@@ -159,6 +159,8 @@ def build_station(s, feed, cams, now_h):
             return None
     conc = {p: round(conc_from_us(p, v), 1) for p, v in us.items()}
     aqi, dom = naqi(conc)
+    if aqi < 5:
+        return None  # a stuck sensor: nowhere in India reads this low
     parts = [p.strip() for p in s["station"]["name"].split(",")]
     city = parts[-2] if len(parts) >= 3 and parts[-1] == "India" else parts[-1] if len(parts) > 1 else ""
     series = cams.get(cell_of(s["lat"], s["lon"]), {})

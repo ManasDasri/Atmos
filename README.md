@@ -9,7 +9,7 @@ Search any street, area or city in India and Atmos shows the current AQI, the ne
 Every hour a GitHub Action runs [`scripts/collect.py`](scripts/collect.py):
 
 1. Pulls the latest reading from every WAQI station inside India (CPCB, state boards and partner networks, roughly 470 to 620 stations, depending on how many are reporting), and converts them back to µg/m³.
-2. Pulls the CAMS PM2.5 and PM10 forecast from Open-Meteo at each station and works out how far off the model is there right now (`observed / model`, clamped to 1/3–3).
+2. Pulls the CAMS PM2.5 and PM10 forecast from Open-Meteo at each station and works out how far off the model is there right now (`observed / model`, clamped to 1/6–6).
 3. Logs Atmos's forecast for 1, 6 and 24 hours ahead, and scores the forecasts logged earlier against the readings that just arrived. The scores are published at `data/skill.json` and shown on the site next to the raw model and a "same as now" baseline.
 4. Hides real stations, along with everything within 0, 10, 40 and 100 km of them, and estimates them from the rest. That gives the average error by distance from a sensor, and the "likely" range the app shows.
 5. Publishes `site/` to GitHub Pages.

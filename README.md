@@ -18,7 +18,7 @@ In the browser, for any point you pick, Atmos fetches the CAMS forecast for that
 
 AQI is India's CPCB scale, the higher of the PM2.5 and PM10 sub-indices. It uses hourly concentrations, where the official index uses 24-hour averages, and leaves out the gases.
 
-GitHub runs schedules hours late, so each deploy run queues the next one through the `hourly` environment, which has a 55-minute wait timer. To stop the loop, disable the Deploy workflow.
+GitHub runs schedules hours late, so `hourly.yml` waits 55 minutes on the `hourly` environment, starts a deploy and queues itself again. To stop the loop, disable the Hourly workflow.
 
 ## Layout
 

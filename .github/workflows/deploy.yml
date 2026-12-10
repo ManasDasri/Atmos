@@ -12,12 +12,26 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
+  # GitHub runs this account's schedules many hours late, so each run queues the next one.
+  # The "hourly" environment has a wait timer, which holds the job without using a runner.
+  next:
+    runs-on: ubuntu-latest
+    environment: hourly
+    concurrency:
+      group: next
+      cancel-in-progress: true
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run deploy.yml -R ${{ github.repository }} --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   deploy:
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment:
       name: github-pages

@@ -2,20 +2,23 @@
 
 Air quality across India, now and next: [atmos.nyxenn.xyz](https://atmos.nyxenn.xyz)
 
-Search any street, area or city in India and Atmos shows the current AQI, the next 48 hours, the next 5 days, the pollutant breakdown from the nearest station, and the best time to be outside. It installs as an app from the browser (Add to Home Screen).
+Search any street, area or city in India and Atmos shows the current AQI, the next 48 hours, the next 5 days, PM2.5 and PM10 levels, what to do about it, and the best time to be outside. It installs as an app from the browser (Add to Home Screen).
 
 ## How it works
 
 Every hour a GitHub Action runs [`scripts/collect.py`](scripts/collect.py):
 
-1. Pulls the latest reading from every WAQI station inside India (CPCB, state boards and partner networks, about 470 stations).
-2. Pulls the CAMS forecast from Open-Meteo at each station and works out how far off the model is there right now (`observed / model`, clamped to 1/3–3).
+1. Pulls the latest reading from every WAQI station inside India (CPCB, state boards and partner networks, roughly 470 to 620 stations, depending on how many are reporting), and converts them back to µg/m³.
+2. Pulls the CAMS PM2.5 and PM10 forecast from Open-Meteo at each station and works out how far off the model is there right now (`observed / model`, clamped to 1/3–3).
 3. Logs Atmos's forecast for 1, 6 and 24 hours ahead, and scores the forecasts logged earlier against the readings that just arrived. The scores are published at `data/skill.json` and shown on the site next to the raw model and a "same as now" baseline.
-4. Publishes `site/` to GitHub Pages.
+4. Hides real stations, along with everything within 0, 10, 40 and 100 km of them, and estimates them from the rest. That gives the average error by distance from a sensor, and the "likely" range the app shows.
+5. Publishes `site/` to GitHub Pages.
 
-In the browser, for any point you pick, Atmos fetches the CAMS forecast for that exact spot and applies the correction from stations within 40 km, weighted by distance. The correction fades toward the raw model with a 24-hour time constant. If a station is within 2 km and reported in the last 3 hours, its reading is shown as-is.
+In the browser, for any point you pick, Atmos fetches the CAMS forecast for that spot and corrects it by kriging the model's error from the 30 closest stations. Close to a station the correction follows it; far from every station it settles on the country-wide average error, and the app labels the number a rough estimate. The local part of the correction fades with a 24-hour time constant. If a station is within 500 m and reported in the last 3 hours, its reading is shown as-is.
 
-AQI is the US EPA scale throughout, the same one WAQI and Open-Meteo use.
+AQI is India's CPCB scale, the higher of the PM2.5 and PM10 sub-indices. It uses hourly concentrations, where the official index uses 24-hour averages, and leaves out the gases.
+
+GitHub runs schedules hours late, so each deploy run queues the next one through the `hourly` environment, which has a 55-minute wait timer. To stop the loop, disable the Deploy workflow.
 
 ## Layout
 

@@ -1,3 +1,4 @@
+import math
 import sys
 from pathlib import Path
 
@@ -13,28 +14,41 @@ def test_india_boundary():
     assert not collect.inside(85.32, 27.71)
 
 
-def test_ratio_is_clamped_and_decays_to_raw_model():
-    assert collect.ratio(300, 50) == 3
-    assert collect.ratio(10, 100) == 1 / 3
-    assert collect.ratio(150, None) is None
-    assert collect.corrected(100, 2, 0) == 200
-    assert 100 < collect.corrected(100, 2, 24) < 200
-    assert round(collect.corrected(100, 2, 24 * 20)) == 100
-    assert collect.corrected(100, None, 6) == 100
+def test_indian_aqi_from_us_readings():
+    assert collect.conc_from_us("pm25", 100) == 35.5
+    assert collect.naqi({"pm25": 60, "pm10": 100}) == (100, "pm25")
+    assert collect.naqi({"pm25": 45, "pm10": 250}) == (200, "pm10")
+    assert collect.naqi({"pm25": 9999})[0] == 500
+    assert collect.naqi({}) == (None, None)
+
+
+def test_correction_fades_to_the_country_wide_bias():
+    assert collect.log_ratio(300, 50) == math.log(3)
+    assert collect.log_ratio(150, None) is None
+    assert round(collect.corrected(100, math.log(2), 0, 0)) == 200
+    assert round(collect.corrected(100, math.log(2), 0, 24 * 20)) == 100
+
+
+def test_spatial_follows_near_stations_and_falls_back_far_away():
+    near = [{"lat": 20 + i / 100, "lon": 75, "_lr": {"pm25": 0.8}} for i in range(8)]
+    assert collect.spatial(near, "pm25", 0, {"lat": 20.03, "lon": 75.01})[0] > 0.6
+    value, dist = collect.spatial(near, "pm25", 0, {"lat": 32, "lon": 90})
+    assert abs(value) < 0.05 and dist > 1000
 
 
 def test_skill_scores_forecasts_once_truth_arrives():
-    series = {h: 100 for h in range(990, 1040)}
-    st = {"id": 7, "aqi": 150, "r": 1.5, "_obs_h": 1000, "_series": series}
-    state = collect.update_skill({}, [st], now_h=1000)
+    series = {h: {"pm25": 60.0} for h in range(990, 1040)}
+    st = {"id": 7, "aqi": 200, "_lr": {"pm25": math.log(1.5)}, "_obs_h": 1000, "_series": series}
+    means = {"pm25": 0.0}
+    state = collect.update_skill({}, [st], 1000, means)
     assert "7:1001" in state["pending"] and "7:1024" in state["pending"]
 
-    later = {**st, "aqi": 140, "_obs_h": 1001}
-    state = collect.update_skill(state, [later], now_h=1001)
+    later = {**st, "aqi": 190, "_obs_h": 1001}
+    state = collect.update_skill(state, [later], 1001, means)
     lead1 = next(iter(state["days"].values()))["1"]
     assert lead1["persistence"] == [10, 1]
-    assert lead1["cams"] == [40, 1]
-    assert lead1["atmos"][1] == 1 and lead1["atmos"][0] < 40
+    assert lead1["cams"] == [90, 1]
+    assert lead1["atmos"][1] == 1 and lead1["atmos"][0] < 90
 
     summary = collect.summarize(state["days"])
-    assert summary["leads"]["1"]["cams"] == {"mae": 40.0, "n": 1}
+    assert summary["leads"]["1"]["cams"] == {"mae": 90.0, "n": 1}

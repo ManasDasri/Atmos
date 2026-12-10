@@ -7,11 +7,11 @@
   --line: #e2dccf;
   --hero-mix: 36%;
   --good: #7fd6a0;
+  --satisfactory: #c3de76;
   --moderate: #f5cf5a;
-  --usg: #f6a55b;
-  --unhealthy: #ee6f5f;
-  --very: #a88be8;
-  --hazardous: #8e2f55;
+  --poor: #f6a55b;
+  --verypoor: #ee6f5f;
+  --severe: #8e2f55;
   --none: #c9c4b8;
   --cat: var(--none);
   --cat-ink: #22204f;
@@ -50,10 +50,10 @@ button { cursor: pointer; }
 
 .c-good { --cat: var(--good); }
 .c-moderate { --cat: var(--moderate); }
-.c-usg { --cat: var(--usg); }
-.c-unhealthy { --cat: var(--unhealthy); }
-.c-very { --cat: var(--very); }
-.c-hazardous { --cat: var(--hazardous); --cat-ink: #fbeef3; }
+.c-satisfactory { --cat: var(--satisfactory); }
+.c-poor { --cat: var(--poor); }
+.c-verypoor { --cat: var(--verypoor); }
+.c-severe { --cat: var(--severe); --cat-ink: #fbeef3; }
 
 /* header */
 .bar {
@@ -147,7 +147,7 @@ button { cursor: pointer; }
 .tag { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
 .tag b { background: var(--cat); color: var(--cat-ink); font-size: 18px; letter-spacing: -.01em; padding: 6px 12px; border-radius: 12px; }
 .advice { font-size: 18px; line-height: 1.38; font-weight: 500; max-width: 36ch; text-wrap: pretty; }
-.facts { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start; padding-top: 16px; border-top: 1.5px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+.facts { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; padding-top: 16px; border-top: 1.5px solid color-mix(in srgb, var(--ink) 12%, transparent); }
 .best { background: var(--surface); border-radius: 16px; padding: 10px 14px; display: grid; gap: 2px; min-width: 132px; }
 .best span { font-size: 12px; color: var(--muted); font-weight: 600; }
 .best b { font-size: 17px; letter-spacing: -.01em; }
@@ -179,12 +179,11 @@ button { cursor: pointer; }
 
 /* pollutants */
 .polls { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
-.polls li { display: grid; grid-template-columns: 58px 1fr 40px; gap: 12px; align-items: center; }
+.polls li { display: grid; grid-template-columns: 58px 1fr auto; gap: 12px; align-items: center; }
 .polls .k { font-weight: 600; font-size: 14px; }
 .polls .v { text-align: right; font-weight: 750; }
 .polls .track { height: 8px; border-radius: 8px; background: var(--sunk); overflow: hidden; }
 .polls .fill { height: 100%; border-radius: 8px; background: var(--cat); }
-.polls li.dom .k::after { content: "main"; display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
 
 /* station lists */
 .list { list-style: none; margin: 0 -10px; padding: 0; display: grid; }
@@ -266,7 +265,6 @@ button { cursor: pointer; }
   .hero { padding: 20px; --r: 24px; gap: 16px; }
   .hero h1 { font-size: 24px; }
   .advice { font-size: 17px; }
-  .facts { grid-template-columns: 1fr; }
   .days li { grid-template-columns: 52px 30px 30px 1fr 34px; gap: 10px; }
   .days img { width: 30px; height: 30px; }
   .india-cols { grid-template-columns: minmax(0, 1fr); }
@@ -279,3 +277,15 @@ button { cursor: pointer; }
 @media (max-width: 640px) { .head { flex-direction: column; gap: 4px; } .head p { text-align: left; } }
 .bar { max-width: none; padding-inline: max(24px, calc((100vw - 1320px) / 2 + 24px)); }
 @media (max-width: 640px) { .bar { padding-inline: 14px; } }
+.advice { font-size: 21px; line-height: 1.25; font-weight: 600; letter-spacing: -.015em; }
+.tips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.tips li { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px 9px 11px; border-radius: 14px; background: var(--ink); color: var(--bg); font-weight: 600; font-size: 14.5px; }
+.far { border: 1.5px dashed currentColor; border-radius: 10px; padding: 3px 9px; font-weight: 600; }
+.best { flex: 1 1 130px; }
+.best a { font-size: 12px; color: var(--muted); }
+.facts .source { flex: 1 0 100%; }
+.hero .tag, .hero .source, .hero .top p { color: color-mix(in srgb, var(--ink) 78%, transparent); }
+.polls .v small { font-size: 11px; font-weight: 550; color: var(--muted); margin-left: 4px; }
+.polls .who { grid-column: 1 / -1; margin-top: -8px; font-size: 13px; color: var(--muted); }
+#skill h3 { font-size: 14px; margin: 22px 0 4px; }
+@media (max-width: 640px) { .advice { font-size: 19px; } }

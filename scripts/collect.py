@@ -19,7 +19,7 @@ INDIA = json.loads((Path(__file__).parent / "india.json").read_text())
 
 STATE_V = 2
 TAU_H = 24
-RATIO_MIN, RATIO_MAX = 1 / 3, 3
+RATIO_MIN, RATIO_MAX = 1 / 6, 6
 STALE_H = 6
 LEADS = (1, 6, 24)
 SKILL_DAYS = 7
@@ -157,7 +157,9 @@ def build_station(s, feed, cams, now_h):
             us = {"pm25": float(feed["aqi"] if feed else s["aqi"])}
         except (TypeError, ValueError):
             return None
-    conc = {p: round(conc_from_us(p, v), 1) for p, v in us.items()}
+    conc = {p: round(conc_from_us(p, v), 1) for p, v in us.items() if v > 0}  # 0 means a dead channel
+    if not conc:
+        return None
     aqi, dom = naqi(conc)
     if aqi < 5:
         return None  # a stuck sensor: nowhere in India reads this low
@@ -218,14 +220,30 @@ def cov(d):
 
 def spatial(stations, pol, mean, target, hide_km=0):
     """Kriged log ratio at target from other stations at least hide_km away: (value, nearest km)."""
+    lrs = [{**s.get("_fill", {}), **s["_lr"]} for s in stations]
     near = sorted((d, i) for i, s in enumerate(stations)
-                  if s is not target and pol in s["_lr"] and (d := km(target, s)) >= hide_km)[:NEIGHBOURS]
+                  if s is not target and pol in lrs[i] and (d := km(target, s)) >= hide_km)[:NEIGHBOURS]
     if not near:
         return mean, None
     pts = [stations[i] for _, i in near]
     a = [[cov(km(p, q)) + (KERNEL["noise"] if p is q else 0) for q in pts] for p in pts]
-    w = solve(a, [p["_lr"][pol] - mean for p in pts])
+    w = solve(a, [lrs[i][pol] - mean for _, i in near])
     return mean + sum(cov(d) * wi for (d, _), wi in zip(near, w)), near[0][0]
+
+
+def fill_pm10(stations):
+    """Many partner sensors report only PM2.5. Where no PM10 station is within 40 km, give them a PM10
+    correction from their own PM2.5 plus the regional PM10-to-PM2.5 gap, so a distant one doesn't decide."""
+    both = [{"lat": s["lat"], "lon": s["lon"], "_lr": {"gap": s["_lr"]["pm10"] - s["_lr"]["pm25"]}}
+            for s in stations if len(s["_lr"]) == 2]
+    if not both:
+        return
+    mean = sum(b["_lr"]["gap"] for b in both) / len(both)
+    top = math.log(RATIO_MAX)
+    for s in stations:
+        if set(s["_lr"]) == {"pm25"} and min(km(s, b) for b in both) > 40:
+            gap = spatial(both, "gap", mean, s)[0]
+            s["_fill"] = {"pm10": max(-top, min(top, s["_lr"]["pm25"] + gap))}
 
 
 def spot_check(stations, means, sample=150):
@@ -334,13 +352,14 @@ def main():
         v = [s["_lr"][p] for s in stations if p in s["_lr"]]
         means[p] = round(sum(v) / len(v), 3) if v else 0.0
     state = update_skill(state, stations, now_h, means)
+    fill_pm10(stations)
     check = spot_check(stations, means)
 
     public = []
     for s in stations:
         row = {k: v for k, v in s.items() if not k.startswith("_")}
         if s["_lr"]:
-            row["r"] = {p: round(v, 3) for p, v in s["_lr"].items()}
+            row["r"] = {p: round(v, 3) for p, v in {**s.get("_fill", {}), **s["_lr"]}.items()}
         public.append(row)
 
     OUT.mkdir(parents=True, exist_ok=True)

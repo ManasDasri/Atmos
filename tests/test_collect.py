@@ -23,7 +23,7 @@ def test_indian_aqi_from_us_readings():
 
 
 def test_correction_fades_to_the_country_wide_bias():
-    assert collect.log_ratio(300, 50) == math.log(3)
+    assert collect.log_ratio(900, 50) == math.log(6)
     assert collect.log_ratio(150, None) is None
     assert round(collect.corrected(100, math.log(2), 0, 0)) == 200
     assert round(collect.corrected(100, math.log(2), 0, 24 * 20)) == 100
@@ -34,6 +34,17 @@ def test_spatial_follows_near_stations_and_falls_back_far_away():
     assert collect.spatial(near, "pm25", 0, {"lat": 20.03, "lon": 75.01})[0] > 0.6
     value, dist = collect.spatial(near, "pm25", 0, {"lat": 32, "lon": 90})
     assert abs(value) < 0.05 and dist > 1000
+
+
+def test_pm25_only_sensors_are_not_overruled_by_a_far_pm10_station():
+    local = [{"lat": 23.2 + i / 20, "lon": 85.9, "_lr": {"pm25": -1.5}} for i in range(4)]
+    far = {"lat": 24.5, "lon": 85.9, "_lr": {"pm25": -0.4, "pm10": 0.5}}
+    stations = [*local, far]
+    spot = {"lat": 23.21, "lon": 85.91}
+    before = collect.spatial(stations, "pm10", 0.5, spot)[0]
+    collect.fill_pm10(stations)
+    assert "_fill" not in far
+    assert collect.spatial(stations, "pm10", 0.5, spot)[0] < before - 0.4
 
 
 def test_skill_scores_forecasts_once_truth_arrives():

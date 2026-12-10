@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atmos · Air quality across India, now and next</title>
+<meta name="description" content="Live AQI from 450+ stations across India and a 5-day forecast corrected against those stations, for any street you search.">
+<meta name="theme-color" content="#f4f1ea">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta property="og:title" content="Atmos">
+<meta property="og:description" content="Air quality across India, now and next.">
+<meta property="og:image" content="https://atmos.nyxenn.xyz/icons/icon-512.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">atmos</a>
+  <form class="search" id="search" role="search" autocomplete="off">
+    <input id="q" type="search" placeholder="Search any street, area or city in India" aria-label="Search places">
+    <ul id="results" role="listbox" hidden></ul>
+  </form>
+  <button class="pill" id="locate" type="button">Use my location</button>
+</header>
+<nav class="saved" id="saved" aria-label="Saved places"></nav>
+
+<main class="grid">
+  <section class="card hero" id="hero" aria-live="polite"><div class="skeleton"></div></section>
+  <section class="card hours" id="hours"><h2>Next 48 hours</h2><div class="skeleton"></div></section>
+  <section class="card days" id="days"><h2>Next 5 days</h2><div class="skeleton"></div></section>
+  <section class="card pollutants" id="pollutants"><h2>What's in the air</h2><div class="skeleton"></div></section>
+  <section class="card nearby" id="nearby"><h2>Stations near you</h2><div class="skeleton"></div></section>
+  <section class="card map" id="mapcard"><div id="map" aria-label="Map of air quality stations across India"></div><div class="legend" id="legend"></div></section>
+  <section class="card india" id="india"><h2>India right now</h2><div class="skeleton"></div></section>
+  <section class="card skill" id="skill"><h2>How good is this forecast?</h2><div class="skeleton"></div></section>
+</main>
+
+<footer class="foot">
+  <p>Readings: <a href="https://waqi.info/">World Air Quality Index Project</a>, from CPCB, state boards and partner networks. Forecast model: <a href="https://atmosphere.copernicus.eu/">Copernicus CAMS</a> via <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). Map &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Faces: <a href="https://winkfold.akoder.xyz">Winkfold</a> (MIT).</p>
+  <p>AQI is the US EPA scale. Atmos corrects the CAMS forecast with the latest station readings nearby; how much that helps is measured every hour above. <a href="https://github.com/ManasDasri/Atmos">Source</a> · <a href="https://github.com/ManasDasri/Atmos/tree/main/research/placement">Sensor placement research</a></p>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

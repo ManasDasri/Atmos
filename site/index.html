@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Atmos · Air quality across India, now and next</title>
-<meta name="description" content="Live AQI from 600+ stations across India and a 5-day forecast corrected against those stations, for any street you search.">
+<meta name="description" content="Live AQI from more than 500 stations across India and a forecast checked against them, for any place you search.">
 <meta name="theme-color" content="#ffffff">
 <meta name="color-scheme" content="light dark">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta property="og:title" content="Atmos">
@@ -18,7 +18,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Mona+Sans:wght@400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-view="now">
@@ -41,7 +40,7 @@
 <div class="col">
 <header>
   <canvas id="drip" aria-hidden="true"></canvas>
-  <a class="brand" href="./" aria-label="Atmos home"><img src="faces/blissful.svg" alt="" width="36" height="36"></a>
+  <a class="brand" href="./" aria-label="Atmos home"><img src="icons/icon-192.png" alt="" width="42" height="42"></a>
   <form class="search" id="search" role="search" autocomplete="off">
     <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
     <input id="q" type="search" placeholder="Search a place" aria-label="Search places in India" enterkeyhint="search">
@@ -57,14 +56,17 @@
     <section id="hero" aria-live="polite"><div class="skeleton"></div></section>
     <section id="hours"><div class="skeleton"></div></section>
     <section id="days"></section>
+    <section id="plan"></section>
+    <section id="air"></section>
     <section id="nearby"></section>
   </div>
-  <div class="mapbox" id="mapcard" data-view="map"><div id="map" aria-label="Map of air quality stations across India"></div><div class="legend" id="legend"></div></div>
+  <div class="mapbox" id="mapcard" data-view="map"><div id="map"></div><div class="legend" id="legend"></div></div>
   <div data-view="india">
     <section id="india"><div class="skeleton"></div></section>
     <section id="skill"></section>
     <footer class="foot">
-      <p>Readings from the <a href="https://waqi.info/">World Air Quality Index Project</a> (CPCB, state boards, partner networks). Forecast: <a href="https://atmosphere.copernicus.eu/">Copernicus CAMS</a> via <a href="https://open-meteo.com/">Open-Meteo</a>, CC BY 4.0. Map &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Faces: <a href="https://winkfold.akoder.xyz">Winkfold</a>, MIT.</p>
+      <p>Created by <a href="https://github.com/ManasDasri">Manas Dasari</a> and <a href="https://github.com/AnushreeKasturi">Anushree Kasturi</a>.</p>
+      <p>Readings from CPCB, state boards and partner networks, via <a href="https://openaq.org/">OpenAQ</a>. Forecast: <a href="https://atmosphere.copernicus.eu/">Copernicus CAMS</a> via <a href="https://open-meteo.com/">Open-Meteo</a>, CC BY 4.0. Outline: <a href="https://www.naturalearthdata.com/">Natural Earth</a>. Place names: <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0, modified) and Wikidata.</p>
       <p>AQI is India's CPCB scale, worked out from hourly PM2.5 and PM10 rather than the official 24-hour average. <a href="https://github.com/ManasDasri/Atmos">Source</a> · <a href="https://github.com/ManasDasri/Atmos/tree/main/research/placement">Sensor placement research</a></p>
     </footer>
   </div>
@@ -77,7 +79,6 @@
   <button type="button" data-tab="india"><svg class="ic"><use href="#i-india"/></svg>India</button>
 </nav>
 
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

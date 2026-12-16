@@ -27,9 +27,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # The forecast grid is refetched about twice a day; every other run reuses the last one.
+      - uses: actions/cache@v4
+        with:
+          path: site/data/grid
+          key: grid-${{ github.run_id }}
+          restore-keys: grid-
       - name: Collect readings and score forecasts
         env:
-          WAQI_TOKEN: ${{ secrets.WAQI_TOKEN }}
+          OPENAQ_KEY: ${{ secrets.OPENAQ_KEY }}
         run: python scripts/collect.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

@@ -2,30 +2,45 @@
 
 Air quality across India, now and next: [atmos.nyxenn.xyz](https://atmos.nyxenn.xyz)
 
-Search any street, area or city in India and Atmos shows the current AQI, the next 48 hours, the next 5 days, PM2.5 and PM10 levels, what to do about it, and the best time to be outside. It installs as an app from the browser (Add to Home Screen).
+Search any place, area or city in India and Atmos shows the current AQI, the next 48 hours, the next 5 days, PM2.5 and PM10 levels, what to do about it, and the best time to be outside. It installs as an app from the browser (Add to Home Screen).
 
 ## How it works
 
-Every hour a GitHub Action runs [`scripts/collect.py`](scripts/collect.py):
+Every hour a GitHub Action runs [`scripts/collect.py`](scripts/collect.py), which writes everything the app needs as static files:
 
-1. Pulls the latest reading from every WAQI station inside India (CPCB, state boards and partner networks, roughly 470 to 620 stations, depending on how many are reporting), and converts them back to µg/m³.
-2. Pulls the CAMS PM2.5 and PM10 forecast from Open-Meteo at each station and works out how far off the model is there right now (`observed / model`, clamped to 1/6–6).
-3. Logs Atmos's forecast for 1, 6 and 24 hours ahead, and scores the forecasts logged earlier against the readings that just arrived. The scores are published at `data/skill.json` and shown on the site next to the raw model and a "same as now" baseline.
-4. Hides real stations, along with everything within 0, 10, 40 and 100 km of them, and estimates them from the rest. That gives the average error by distance from a sensor, and the "likely" range the app shows.
+1. Pulls raw PM2.5 and PM10 readings from OpenAQ for every live station in India (mostly CPCB and state boards, about 530 to 570) and keeps the last day of each.
+2. About twice a day, pulls the CAMS air quality forecast and the weather forecast from Open-Meteo for the 0.4° cells that cover India, one small file per cell.
+3. Logs Atmos's forecast for 1, 6 and 24 hours ahead, and scores earlier ones against the readings that just arrived, next to raw CAMS and a "same as now" baseline (`data/skill.json`).
+4. Hides real stations, along with everything within 0, 10, 40 and 100 km of them, and estimates them from the rest. That gives the error by distance from a sensor, and the "likely" range the app shows.
 5. Publishes `site/` to GitHub Pages.
 
-In the browser, for any point you pick, Atmos fetches the CAMS forecast for that spot and corrects it by kriging the model's error from the 30 closest stations. Close to a station the correction follows it; far from every station it settles on the country-wide average error, and the app labels the number a rough estimate. The local part of the correction fades with a 24-hour time constant. If a station is within 500 m and reported in the last 3 hours, its reading is shown as-is.
+**Now.** For any point, the app kriges the log readings of the 30 closest stations. A station within 500 m is shown as is.
+
+**Next.** [`site/model.json`](site/model.json) holds a ridge regression per pollutant and lead time. It starts from the last day at that point and adds the CAMS forecast, wind, humidity, rain, mixing height and time of day. [`fetch.py`](research/forecast/fetch.py) downloads raw readings from 250 stations across four seasons, and [`train.py`](research/forecast/train.py) fits the model to them. Average error in AQI points, on stations and weeks it was not trained on (24 November to 12 December 2026):
+
+| Hours ahead | Atmos | Same as now | CAMS alone |
+| --- | --- | --- | --- |
+| 1 | 18.2 | 20.2 | 78.2 |
+| 6 | 35.2 | 57.7 | 77.3 |
+| 24 | 38.6 | 40.8 | 78.0 |
+| 48 | 43.2 | 48.6 | 78.2 |
+
+That test uses archived CAMS and weather forecasts, which were made closer to the hour than a live 48-hour forecast is, so expect live errors at long range to be somewhat higher.
 
 AQI is India's CPCB scale, the higher of the PM2.5 and PM10 sub-indices. It uses hourly concentrations, where the official index uses 24-hour averages, and leaves out the gases.
+
+**Scale.** The browser calls no data API. It downloads the station file, one grid cell and the app itself, so the number of visitors only matters to the CDN.
 
 GitHub runs schedules hours late, so `hourly.yml` waits 55 minutes on the `hourly` environment, starts a deploy and queues itself again. To stop the loop, disable the Hourly workflow.
 
 ## Layout
 
 ```
-site/                  the app: index.html, app.js, style.css, service worker, faces
+site/                  the app: index.html, app.js, style.css, forecast.js, orb.js (the marble), map.js (the dotted map), service worker
 scripts/collect.py     hourly collector and forecast scoring (stdlib only)
-scripts/india.json     India outline used to keep stations in-country (Natural Earth, public domain)
+scripts/places.py      builds site/places/, the static search index
+scripts/india.json     India outline used to keep stations in-country and drawn on the map (Natural Earth, India view, public domain)
+research/forecast/     trains site/model.json
 research/placement/    sensor placement study for Bengaluru (MILP)
 tests/                 pytest
 ```
@@ -33,11 +48,11 @@ tests/                 pytest
 ## Run it locally
 
 ```bash
-WAQI_TOKEN=your-token python3 scripts/collect.py   # writes site/data/
+OPENAQ_KEY=your-key python3 scripts/collect.py   # writes site/data/; the first run takes about half an hour
 python3 -m http.server -d site 4173
 ```
 
-Get a WAQI token at https://aqicn.org/data-platform/token/. The deploy workflow reads it from the `WAQI_TOKEN` repository secret.
+Get a free OpenAQ key at https://explore.openaq.org/register. The deploy workflow reads it from the `OPENAQ_KEY` repository secret.
 
 ```bash
 pip install -r research/placement/requirements.txt pytest
@@ -46,10 +61,10 @@ pytest
 
 ## Data and credits
 
-- Readings: [World Air Quality Index Project](https://waqi.info/) and the originating agencies.
-- Forecast: [Copernicus CAMS](https://atmosphere.copernicus.eu/) via [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Search uses the Open-Meteo geocoding API.
-- Map: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
-- Faces: [Winkfold](https://winkfold.akoder.xyz) (`@winkfold/avatars`, MIT), pre-rendered to `site/faces/`.
+- Readings: CPCB, state pollution control boards and partner networks, via [OpenAQ](https://openaq.org/).
+- Forecast: [Copernicus CAMS](https://atmosphere.copernicus.eu/) via [Open-Meteo](https://open-meteo.com/) (CC BY 4.0).
+- Place names: [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), modified) and Wikidata (CC0).
+- Map outline: [Natural Earth](https://www.naturalearthdata.com/), India view (public domain).
 - Ward boundaries (placement study): [DataMeet Municipal Spatial Data](https://github.com/datameet/Municipal_Spatial_Data/blob/master/Bangalore/BBMP.geojson) (CC BY 4.0).
 
 ## Authors

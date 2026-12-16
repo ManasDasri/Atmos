@@ -35,3 +35,15 @@ export function under(canvas, pts, colours) {
     return depth > 0.02 && 0.85 - depth > t ? colours[k > t ? i + 1 : i] : null;
   });
 }
+
+/** 24 hourly columns that fill the whole strip: solid dots up to each hour's level, a faint grid above it. */
+export function bars(canvas, hours, on) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, line = getComputedStyle(canvas).getPropertyValue("--line").trim();
+  const ink = getComputedStyle(canvas).getPropertyValue("--ink").trim();
+  dots(canvas, 4, 3, (x, y) => {
+    const i = Math.min(23, Math.floor(((x * 4 + 1.5) / w) * 24)), c = hours[i];
+    const up = 1 - (y * 4 + 2) / h;
+    if (!c || up > Math.max(0.1, c.v)) return line;
+    return i === on ? ink : c.dim && (x + y) % 2 ? line : c.c;
+  });
+}

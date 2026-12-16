@@ -1,22 +1,26 @@
-import { drip, under } from "./dither.js";
+import { bars, drip, under } from "./dither.js";
+import { forecast, km, lastDay } from "./forecast.js";
+import { createMap } from "./map.js";
+import { searchPlaces } from "./search.js";
+import { liveMarble, marble } from "./orb.js";
 
 const CATS = [
-  { max: 50, key: "good", label: "Good", face: "sparkling",
+  { max: 50, key: "good", label: "Good", means: "Minimal impact. Nothing to change.",
     tips: [["run", "Get outside"], ["window", "Windows open"]],
     quips: ["Breathe in. No, properly. You don't get many of these.", "Air so clean it feels like a billing error.", "Skip the gym. Outside is free and, for once, good for you."] },
-  { max: 100, key: "satisfactory", label: "Satisfactory", face: "blissful",
+  { max: 100, key: "satisfactory", label: "Satisfactory", means: "Sensitive people may notice minor breathing discomfort.",
     tips: [["run", "Run as usual"], ["window", "Windows open"]],
     quips: ["Not hill-station air, but nobody's filing a complaint.", "Good enough for chai on the balcony. Possibly two.", "Your lungs have left a four-star review."] },
-  { max: 200, key: "moderate", label: "Moderate", face: "unimpressed",
+  { max: 200, key: "moderate", label: "Moderate", means: "Uncomfortable for people with asthma, lung or heart disease, children and older adults.",
     tips: [["mask", "N95 if you have asthma"], ["run", "Keep workouts short"]],
     quips: ["Your lungs said \u201ctheek hai\u201d in the tone your mother uses.", "The air got a C+. It did not study.", "Great day for looking at your running shoes."] },
-  { max: 300, key: "poor", label: "Poor", face: "frowning",
+  { max: 300, key: "poor", label: "Poor", means: "Most people feel it in their breathing after long exposure.",
     tips: [["mask", "N95 outside"], ["run", "Exercise indoors"], ["window", "Windows shut"]],
     quips: ["Your hanky is not a mask. Your dupatta is not a mask. We've been over this.", "The morning walk group has moved to WhatsApp.", "Best enjoyed through an N95. Pairs well with staying in."] },
-  { max: 400, key: "verypoor", label: "Very poor", face: "gritting-teeth",
+  { max: 400, key: "verypoor", label: "Very poor", means: "Long exposure can cause respiratory illness, worse with lung or heart disease.",
     tips: [["mask", "N95, no excuses"], ["home", "Skip the outing"], ["window", "Windows shut"], ["fan", "Purifier on"]],
     quips: ["You can see the air. That's not a feature.", "Somewhere, an air purifier is asking for a raise.", "Only go out for things you'd do with a cigarette in your mouth."] },
-  { max: Infinity, key: "severe", label: "Severe", face: "outraged",
+  { max: Infinity, key: "severe", label: "Severe", means: "Affects healthy people and seriously harms those with lung or heart disease, even during light activity.",
     tips: [["home", "Stay in"], ["mask", "N95 if you must go"], ["window", "Seal the windows"], ["fan", "Purifier on high"]],
     quips: ["The air is now technically a snack. Don't.", "Even the pigeons called in sick.", "Get it delivered, and tip double. They're the ones breathing this."] },
 ];
@@ -25,19 +29,34 @@ const NAQI = {
   pm25: [[0, 0], [30, 50], [60, 100], [90, 200], [120, 300], [250, 400], [380, 500]],
   pm10: [[0, 0], [50, 50], [100, 100], [250, 200], [350, 300], [430, 400], [510, 500]],
 };
-const POLLS = { pm25: { label: "PM2.5", field: "pm2_5", who: 15 }, pm10: { label: "PM10", field: "pm10", who: 45 } };
+const POLLS = { pm25: { label: "PM2.5", who: 15 }, pm10: { label: "PM10", who: 45 } };
+// The other CPCB pollutants: regional model only, shown for context and never counted in the AQI above.
+const GASES = {
+  no2: { label: "NO\u2082", knots: [[0, 0], [40, 50], [80, 100], [180, 200], [280, 300], [400, 400], [520, 500]], about: "Mostly traffic and power plants. Irritates the airways; highest near busy roads at rush hour." },
+  o3: { label: "Ozone", knots: [[0, 0], [50, 50], [100, 100], [168, 200], [208, 300], [748, 400], [1000, 500]], about: "Forms when sunlight cooks other pollutants, so it peaks on hot afternoons." },
+  so2: { label: "SO\u2082", knots: [[0, 0], [40, 50], [80, 100], [380, 200], [800, 300], [1600, 400], [2400, 500]], about: "From burning coal and heavy fuel. Can trigger asthma within minutes." },
+  co: { label: "CO", scale: 1000, unit: "mg/m\u00b3", knots: [[0, 0], [1, 50], [2, 100], [10, 200], [17, 300], [34, 400], [50, 500]], about: "From anything burning without enough air: engines, stoves, open fires." },
+};
+const ABOUT = {
+  pm25: "Particles small enough to reach deep into the lungs and blood. Smoke, exhaust and crop burning.",
+  pm10: "Coarser dust from roads, construction and dry soil. Mostly caught in the nose and throat.",
+};
+// US EPA index on the breakpoints most global apps use.
+const US = {
+  pm25: [[0, 0], [12, 50], [35.5, 100], [55.5, 150], [150.5, 200], [250.5, 300], [350.5, 400], [500.5, 500]],
+  pm10: [[0, 0], [55, 50], [155, 100], [255, 150], [355, 200], [425, 300], [505, 400], [605, 500]],
+};
 const CIGARETTE = 22; // ug/m3 of PM2.5 breathed for a day, Berkeley Earth
 const MEASURED_KM = 0.5;
-const FRESH_H = 3;
+const CELL = 0.4; // degrees, as in scripts/collect.py
 const DEFAULT = { lat: 12.9716, lon: 77.5946, name: "Bengaluru", admin: "Karnataka" };
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const cat = (aqi) => CATS.find((c) => aqi <= c.max);
-const face = (aqi) => (aqi == null ? "side-eye" : aqi <= 20 ? "sunglasses" : cat(aqi).face);
-const faceImg = (aqi, alt = "") => `<img src="faces/${face(aqi)}.svg" alt="${esc(alt)}" width="160" height="160">`;
+const key = (aqi) => (aqi == null ? "unknown" : cat(aqi).key);
+const faceImg = (aqi, alt = "") => `<img src="${marble(key(aqi))}" alt="${esc(alt)}" width="72" height="72">`;
 const cls = (aqi) => (aqi == null ? "" : `c-${cat(aqi).key}`);
-const km = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos(((a.lat + b.lat) * Math.PI) / 360));
 const fmtKm = (d) => (d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(d < 10 ? 1 : 0)} km`);
 const ago = (t) => {
   const m = Math.round((Date.now() / 1000 - t) / 60);
@@ -45,9 +64,10 @@ const ago = (t) => {
 };
 const hourLabel = (d) => d.toLocaleTimeString("en-IN", { hour: "numeric", hour12: true }).replace(" ", "").toLowerCase();
 
-let data = { stations: [], tau_h: 24, updated: 0, mean: { pm25: 0, pm10: 0 }, neighbours: 30, kernel: { terms: [], noise: 1 }, check: {} };
+let data = { stations: [], updated: 0, check: {} };
+let model;
 let place = null;
-let map, layer, hereMarker;
+let map;
 
 async function getJSON(url) {
   const r = await fetch(url);
@@ -56,7 +76,7 @@ async function getJSON(url) {
 }
 
 function toast(msg) {
-  const t = Object.assign(document.createElement("div"), { className: "toast", textContent: msg });
+  const t = Object.assign(document.createElement("div"), { className: "toast", role: "status", textContent: msg });
   document.body.append(t);
   setTimeout(() => t.remove(), 3500);
 }
@@ -65,80 +85,69 @@ function nearby(p) {
   return data.stations.map((s) => ({ ...s, d: km(p, s) })).sort((a, b) => a.d - b.d);
 }
 
-function subIndex(pol, c) {
-  const k = NAQI[pol];
+function subIndex(k, c) {
   for (let i = 1; i < k.length; i++) {
     const [x0, y0] = k[i - 1], [x1, y1] = k[i];
     if (c <= x1) return y0 + ((y1 - y0) * (c - x0)) / (x1 - x0);
   }
   return 500;
 }
-const naqi = (conc) => Math.round(Math.max(...Object.entries(conc).map(([p, c]) => subIndex(p, c))));
+const index = (table, conc) => Math.round(Math.max(...Object.entries(conc).map(([p, c]) => subIndex(table[p], c))));
+const naqi = (conc) => index(NAQI, conc);
 
-function solve(a, b) {
-  const n = b.length, m = a.map((r, i) => [...r, b[i]]);
-  for (let c = 0; c < n; c++)
-    for (let r = c + 1; r < n; r++) {
-      const f = m[r][c] / m[c][c];
-      for (let k = c; k <= n; k++) m[r][k] -= f * m[c][k];
-    }
-  const x = Array(n).fill(0);
-  for (let c = n - 1; c >= 0; c--) x[c] = (m[c][n] - m[c].slice(c + 1, n).reduce((t, v, i) => t + v * x[c + 1 + i], 0)) / m[c][c];
-  return x;
+/** The one answer to "what is the air like here": headline, saved chips and forecast all start from this. */
+function nowcast(p) {
+  const near = nearby(p), first = near[0];
+  if (!first) return { near, aqi: null, conc: {}, day: {}, d: Infinity };
+  const measured = first.d <= MEASURED_KM && first.c.pm25 != null; // PM10 alone understates the AQI
+  const day = measured ? first.h : Object.fromEntries(Object.keys(POLLS).map((k) => [k, lastDay(near, k, data)]).filter(([, v]) => v));
+  const conc = measured ? first.c : Object.fromEntries(Object.entries(day).map(([k, v]) => [k, v[0]]));
+  return { near, measured, conc, day, aqi: naqi(conc), d: first.d, hour: data.hour };
 }
 
-// How far off CAMS is at p (log ratio), kriged from the nearest stations. Far from all of them it
-// settles on the country-wide average error. Same arithmetic as spatial() in scripts/collect.py.
-function bias(near, pol) {
-  const mean = data.mean[pol];
-  const pts = near.filter((s) => s.r?.[pol] != null).slice(0, data.neighbours);
-  if (!pts.length) return { lr: mean, d: Infinity };
-  const cov = (d) => data.kernel.terms.reduce((t, [v, len]) => t + v * Math.exp(-d / len), 0);
-  const w = solve(pts.map((a, i) => pts.map((b, j) => cov(km(a, b)) + (i === j ? data.kernel.noise : 0))), pts.map((s) => s.r[pol] - mean));
-  return { lr: pts.reduce((t, s, i) => t + cov(s.d) * w[i], mean), d: pts[0].d };
-}
-
-function estimate(p, model) {
-  const near = nearby(p);
-  const nowH = Math.floor(Date.now() / 3.6e6);
-  const b = Object.fromEntries(Object.keys(POLLS).map((k) => [k, bias(near, k)]));
-  const hours = model.hourly.time.map((t, i) => {
-    const at = new Date(`${t}+05:30`);
-    const lead = Math.floor(at / 3.6e6) - nowH;
-    const conc = {};
-    for (const k in POLLS) {
-      const raw = model.hourly[POLLS[k].field][i];
-      if (raw != null) conc[k] = raw * Math.exp(data.mean[k] + (b[k].lr - data.mean[k]) * Math.exp(-Math.max(0, lead) / data.tau_h));
-    }
-    return { t: at, lead, conc, aqi: Object.keys(conc).length ? naqi(conc) : null };
-  }).filter((h) => h.lead >= 0 && h.aqi != null);
-
-  const cur = hours[0];
-  const closest = near[0];
-  const d = Math.min(b.pm25.d, b.pm10.d);
-  if (closest && closest.d <= MEASURED_KM && Date.now() / 1000 - closest.t <= FRESH_H * 3600)
-    return { aqi: closest.aqi, conc: closest.c, near, hours, d, source: `Measured at ${esc(closest.name)}, ${fmtKm(closest.d)} away, ${ago(closest.t)}.` };
-  if (!cur) return { aqi: closest?.aqi ?? null, conc: closest?.c ?? {}, near, hours, d, source: closest ? `Forecast unavailable. Nearest reading: ${esc(closest.name)}, ${fmtKm(closest.d)}.` : "" };
-
+function estimate(p, cell) {
+  const now = nowcast(p), { near, d, day, hour } = now, closest = near[0];
+  if (!closest) return { ...now, hours: [], past: [], source: "No station data right now. It usually comes back within the hour." };
   const bucket = Object.keys(data.check).map(Number).sort((x, y) => x - y).find((x) => d <= x);
-  const q = data.check[bucket]?.[3];
-  const range = q ? [Math.round(cur.aqi * Math.exp(-q)), Math.min(500, Math.round(cur.aqi * Math.exp(q)))] : null;
-  const source = d === Infinity ? "Forecast model only; no station data right now."
-    : d > 40 ? `No sensor near you: the closest is ${esc(closest.name)}, ${fmtKm(closest.d)} away. This leans on the forecast model, adjusted for how wrong it usually is in this region.`
-    : `Worked out for this exact spot from the stations around it. Nearest: ${esc(closest.name)}, ${fmtKm(closest.d)}.`;
-  return { aqi: cur.aqi, conc: cur.conc, near, hours, d, range, source };
+  const q = now.measured ? 0 : data.check[bucket]?.[3] ?? 0.5;
+  const likely = (aqi, e) => (e ? [Math.round(aqi * Math.exp(-e)), Math.min(500, Math.round(aqi * Math.exp(e)))] : null);
+  const at = (lead, conc) => {
+    const i = cell ? hour + lead - cell.t0 : -1, aqi = naqi(conc);
+    const sky = cell?.temp[i] == null ? null : Object.fromEntries(["temp", "hum", "wind", "rain", "mix"].map((k) => [k, cell[k][i]]));
+    const gas = cell ? Object.fromEntries(Object.entries(GASES).filter(([k]) => cell[k][i] != null).map(([k, g]) => [k, cell[k][i] / (g.scale ?? 1)])) : {};
+    const s = lead > 0 ? model.spread[Math.max(0, model.leads.findIndex((l) => l >= lead))] : 0;
+    const [lo, hi] = likely(aqi, Math.hypot(q, s)) ?? [];
+    return { t: new Date((hour + lead) * 3.6e6), lead, conc, aqi, gas, sky, lo, hi };
+  };
+  const past = Array.from({ length: 23 }, (_, i) => at(i - 23, Object.fromEntries(Object.entries(day).map(([k, v]) => [k, v[23 - i]]))));
+  const hours = [at(0, now.conc)];
+  for (let lead = Math.max(1, Math.floor(Date.now() / 3.6e6) - hour + 1); cell; lead++) {
+    const conc = Object.fromEntries(Object.keys(day).map((k) => [k, forecast(day[k], cell, k, hour, lead, model)]));
+    if (Object.values(conc).some((v) => v == null)) break;
+    hours.push(at(lead, conc));
+  }
+  const odd = !now.measured && d <= 10 && cat(closest.aqi) !== cat(now.aqi) && Math.abs(Math.log(closest.aqi / now.aqi)) > 0.3;
+  const source = (now.measured ? `Measured at ${esc(closest.name)}, ${fmtKm(d)} away, ${ago(closest.t + 3600)}.`
+    : d > 40 ? `No sensor near you: the closest is ${esc(closest.name)}, ${fmtKm(d)} away, so treat this as a rough guide.`
+    : `Worked out for this exact spot from the stations around it. Nearest: ${esc(closest.name)}, ${fmtKm(d)}.`)
+    + (odd ? ` That one reads ${closest.aqi}, well ${closest.aqi > now.aqi ? "above" : "below"} the others in the region, so conditions may vary street to street.` : "")
+    + (Date.now() / 1000 - data.updated > 4 * 3600 ? ` These readings are from ${ago(data.updated)}.` : "");
+  return { ...now, hours, past, range: likely(now.aqi, q), source };
 }
 
-function bestWindow(hours) {
-  const day = hours.slice(0, 18).filter((h) => { const x = h.t.getHours(); return x >= 6 && x <= 21; });
-  let best = null;
-  for (let i = 0; i + 1 < day.length; i++) {
-    if (day[i + 1].t - day[i].t !== 3.6e6) continue;
-    const v = (day[i].aqi + day[i + 1].aqi) / 2;
-    if (!best || v < best.v) best = { v, from: day[i].t, to: new Date(day[i + 1].t.getTime() + 3.6e6) };
-  }
-  return best;
+/** The waking hours of the next day and a half, and the one with the least PM2.5. The hero and the planner both use it. */
+function outdoors({ hours }) {
+  const open = hours.slice(0, 36).filter((h) => h.conc.pm25 != null && h.t.getHours() >= 5 && h.t.getHours() <= 22);
+  return { open, best: open.length < 6 ? null : open.reduce((a, b) => (b.conc.pm25 < a.conc.pm25 ? b : a)) };
 }
+
+/** Touch, pen and mouse in one: calls at(clientX) while scrubbing. Touch keeps the last reading when the finger lifts; a mouse lets go on leaving. */
+function scrub(el, at, reset) {
+  el.onpointerdown = (e) => { if (e.pointerType !== "mouse") el.setPointerCapture(e.pointerId); at(e.clientX); };
+  el.onpointermove = (e) => at(e.clientX);
+  el.onpointerleave = (e) => e.pointerType === "mouse" && reset();
+}
+const tick = () => matchMedia("(pointer: coarse)").matches && navigator.userActivation?.hasBeenActive && navigator.vibrate?.(4);
 
 const svgIcon = (id) => `<svg class="ic"><use href="#i-${id}"/></svg>`;
 const dayName = (d, i) => (i === 0 ? "Today" : d.toLocaleDateString("en-IN", { weekday: "short" }));
@@ -147,12 +156,12 @@ const colour = (aqi) => getComputedStyle(document.documentElement).getPropertyVa
 
 function renderHero(p, est) {
   const c = est.aqi == null ? null : cat(est.aqi);
-  const best = bestWindow(est.hours);
-  const saved = savedPlaces().some((s) => s.name === p.name);
+  const { best } = outdoors(est);
+  const saved = savedPlaces().some((s) => same(s, p));
   const quip = c?.quips[new Date().getDate() % c.quips.length] ?? "We couldn't get a reading for this spot.";
   const cigs = Math.round(((est.conc.pm25 ?? 0) / CIGARETTE) * 2) / 2;
   const cells = [
-    best && ["Best time out", `${hourLabel(best.from)}&ndash;${hourLabel(best.to)}`, `AQI around ${Math.round(best.v)}`],
+    best && ["Best time out", best.lead ? when(best) : "Right now", `AQI around ${best.aqi}`],
     cigs >= 0.5 && ["A day of this is like", `${cigs} cigarette${cigs === 1 ? "" : "s"}`, `<a href="https://berkeleyearth.org/air-pollution-and-cigarette-equivalence">going by PM2.5</a>`],
     ...Object.entries(POLLS).filter(([k]) => est.conc[k] != null).map(([k, { label, who }]) => {
       const times = est.conc[k] / who;
@@ -169,7 +178,7 @@ function renderHero(p, est) {
     <div class="reading">
       <div class="aqi" aria-label="India AQI ${est.aqi ?? "unavailable"}">${est.aqi ?? "--"}</div>
       <p class="cat"><b>${c ? esc(c.label) : "No data"}</b>${est.range ? `<span>likely ${est.range[0]}&ndash;${est.range[1]}</span>` : ""}${est.d > 40 && est.d !== Infinity ? "<span>rough estimate</span>" : ""}</p>
-      <img src="faces/${face(est.aqi)}.svg" alt="" width="128" height="128">
+      <div class="orb"></div>
     </div>
     <p class="quip">${esc(quip)}</p>
     ${c ? `<ul class="tips">${c.tips.map(([i, t]) => `<li>${svgIcon(i)}${t}</li>`).join("")}</ul>` : ""}
@@ -177,7 +186,8 @@ function renderHero(p, est) {
     <p class="note">${est.source}</p>`;
   hero.querySelector(".star").onclick = () => toggleSaved(p);
   document.title = est.aqi == null ? "Atmos" : `${est.aqi} · ${p.name} · Atmos`;
-  $(".brand img").src = `faces/${face(est.aqi)}.svg`;
+  liveMarble(hero.querySelector(".orb"), key(est.aqi), est.aqi);
+  $(".brand img").src = marble(key(est.aqi));
   if (c) drip($("#drip"), colour(est.aqi), Math.min(1, est.aqi / 400));
 }
 
@@ -190,43 +200,162 @@ function smooth(pts) {
   return d;
 }
 
+const atTime = (h) => (h.lead ? `at ${when(h)}` : "now"); // hour 0 is the latest reading, an hour or two old
+const when = (h) => `${hourLabel(h.t)} ${h.t.toLocaleDateString("en-IN", { weekday: "short" })}`;
+
+function weatherLine(peak) {
+  const w = peak.sky;
+  if (!w || w.wind == null) return "";
+  if (w.rain >= 0.5) return ` Rain is forecast at the worst hour, which can wash some of it out.`;
+  if (w.wind < 8 && w.mix != null && w.mix < 300) return ` At the worst hour the wind drops to ${Math.round(w.wind)} km/h and the air only mixes up to about ${Math.round(w.mix)} m, so pollution stays near the ground.`;
+  return "";
+}
+
 function renderHours(est) {
   const hrs = est.hours.slice(0, 48);
-  const W = 44, H = 120, width = hrs.length * W;
-  const vals = hrs.map((h) => h.aqi);
-  let lo = Math.min(...vals), hi = Math.max(...vals);
-  const pad = Math.max(0, 60 - (hi - lo)) / 2;
-  lo = Math.max(0, lo - pad - 8); hi += pad + 8;
-  const pts = hrs.map((h, i) => [i * W + W / 2, H - 10 - ((h.aqi - lo) / (hi - lo)) * (H - 30)]);
-  const line = smooth(pts);
   const peak = hrs.reduce((a, b) => (b.aqi > a.aqi ? b : a), hrs[0]);
   const low = hrs.reduce((a, b) => (b.aqi < a.aqi ? b : a), hrs[0]);
-  const when = (h) => `${hourLabel(h.t)} ${h.t.toLocaleDateString("en-IN", { weekday: "short" })}`;
-  const spot = (h) => { const i = hrs.indexOf(h); return `<img src="faces/${face(h.aqi)}.svg" alt="" style="left:${pts[i][0]}px;top:${pts[i][1]}px">`; };
-  $("#hours").innerHTML = `
-    <h2>Next 48 hours</h2><p class="note">Worst at ${when(peak)} (${peak.aqi}), cleanest at ${when(low)} (${low.aqi}).</p>
-    <div class="strip" tabindex="0" aria-label="Hourly forecast, scroll sideways"><div class="lane" style="--w:${W}px;width:${width}px">
-      <div class="hrs">${hrs.map((h, i) => (i === 0 ? `<span class="day">Now</span>` : h.t.getHours() === 0 ? `<span class="day">${h.t.toLocaleDateString("en-IN", { weekday: "short" })}</span>` : `<span>${hourLabel(h.t)}</span>`)).join("")}</div>
-      <div class="curve" style="height:${H}px"><canvas></canvas>
-        <svg width="${width}" height="${H}" aria-hidden="true"><path d="${line}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        ${[...new Set([hrs[0], peak, low])].map(spot).join("")}
-      </div>
-      <div class="vals">${hrs.map((h) => `<span>${h.aqi}</span>`).join("")}</div>
-    </div></div>`;
-  under($("#hours canvas"), pts, hrs.map((h) => colour(h.aqi)));
+  const box = $("#hours");
+  box.innerHTML = `
+    <h2>Next 48 hours</h2><p class="note">Worst ${atTime(peak)} (${peak.aqi}), cleanest ${atTime(low)} (${low.aqi}).${weatherLine(peak)}</p>
+    <div class="readout"></div>
+    <div class="chart" role="slider" tabindex="0" aria-label="Hour of the forecast" aria-valuemin="0" aria-valuemax="${hrs.length - 1}">
+      <canvas></canvas><svg aria-hidden="true"></svg><div class="marks" aria-hidden="true"></div><i class="cross"></i><img class="rider" alt="" width="44" height="44">
+    </div>`;
+  const chart = box.querySelector(".chart"), W = chart.clientWidth, H = chart.clientHeight;
+  if (!W) return;
+  const L = 22, R = 22, T = 34, B = 30;
+  let lo = Math.min(...hrs.map((h) => h.lo ?? h.aqi)), hi = Math.max(...hrs.map((h) => h.hi ?? h.aqi));
+  const pad = Math.max(6, (70 - (hi - lo)) / 2);
+  lo = Math.max(0, lo - pad); hi = Math.min(520, hi + pad);
+  const x = (i) => L + (i * (W - L - R)) / (hrs.length - 1);
+  const y = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B);
+  const pts = hrs.map((h, i) => [x(i), y(h.aqi)]);
+  const band = hrs[0].lo == null ? "" : `<path class="band" d="${smooth(hrs.map((h, i) => [x(i), y(h.hi)]))} L${smooth(hrs.map((h, i) => [x(i), y(h.lo)]).reverse()).slice(1)}Z"/>`;
+  const lines = CATS.slice(0, 5).filter((c) => c.max > lo && c.max < hi);
+  chart.querySelector("svg").innerHTML = `${lines.map((c) => `<line x1="0" x2="${W}" y1="${y(c.max)}" y2="${y(c.max)}"/>`).join("")}${band}<path class="line" d="${smooth(pts)}"/>`;
+  chart.querySelector(".marks").innerHTML = lines.map((c) => `<span class="lvl" style="top:${y(c.max)}px">${c.max}</span>`).join("")
+    + hrs.map((h, i) => (i && h.t.getHours() % (W < 520 ? 12 : 6) === 0 && x(i) > 62 && x(i) < W - 18 ? `<span class="tick${h.t.getHours() ? "" : " day"}" style="left:${x(i)}px">${h.t.getHours() ? hourLabel(h.t) : h.t.toLocaleDateString("en-IN", { weekday: "short" })}</span>` : "")).join("")
+    + `<span class="tick day" style="left:${x(0)}px">Now</span>`;
+  under(chart.querySelector("canvas"), pts, hrs.map((h) => colour(h.aqi)));
+
+  const read = box.querySelector(".readout"), rider = chart.querySelector(".rider"), cross = chart.querySelector(".cross");
+  let at = -1;
+  const show = (i) => {
+    i = Math.max(0, Math.min(hrs.length - 1, i));
+    if (i === at) return;
+    if (at >= 0) tick();
+    at = i;
+    const h = hrs[i], w = h.sky;
+    rider.src = marble(key(h.aqi));
+    rider.style.left = cross.style.left = `${pts[i][0]}px`;
+    rider.style.top = `${pts[i][1]}px`;
+    chart.setAttribute("aria-valuenow", i);
+    chart.setAttribute("aria-valuetext", `${when(h)}, AQI ${h.aqi}, ${cat(h.aqi).label}`);
+    const bits = [
+      ...Object.entries(POLLS).filter(([k]) => h.conc[k] != null).map(([k, p]) => [p.label, `${Math.round(h.conc[k])} <small>µg/m³</small>`]),
+      w?.temp != null && ["Temp", `${Math.round(w.temp)}°`],
+      w?.wind != null && ["Wind", `${Math.round(w.wind)} <small>km/h</small>`],
+      w?.hum != null && ["Humidity", `${Math.round(w.hum)}%`],
+    ].filter(Boolean);
+    read.className = `readout ${cls(h.aqi)}`;
+    read.innerHTML = `<div class="at"><span>${i ? when(h) : "Now"}</span><b class="num">${h.aqi}</b><em>${cat(h.aqi).label}</em>${h.lo != null ? `<span>likely ${h.lo}&ndash;${h.hi}</span>` : ""}</div><dl>${bits.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+  };
+  scrub(chart, (px) => show(Math.round(((px - chart.getBoundingClientRect().left - L) / (W - L - R)) * (hrs.length - 1))), () => show(0));
+  chart.onkeydown = (e) => {
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, PageDown: at - 6, PageUp: at + 6, Home: 0, End: hrs.length - 1 }[e.key];
+    if (to != null) { e.preventDefault(); show(to); }
+  };
+  show(0);
+}
+
+function renderAir(est) {
+  const gas = est.hours[0]?.gas ?? {};
+  const row = (label, v, unit, idx, about, src) => `<li><details class="${cls(idx)}"><summary><span>${label}</span><span class="meter"><i style="width:${Math.min(100, idx / 4)}%"></i></span><span class="num">${v} <small>${unit}</small></span></summary><p>${about} ${src}</p></details></li>`;
+  const num = (v) => (v < 10 ? v.toFixed(1) : Math.round(v));
+  const pm = Object.entries(POLLS).filter(([k]) => est.conc[k] != null).map(([k, p]) => {
+    const idx = Math.round(subIndex(NAQI[k], est.conc[k]));
+    return row(p.label, num(est.conc[k]), "µg/m³", idx, ABOUT[k], `On its own this is an index of ${idx}. The WHO daily guideline is ${p.who} µg/m³.`);
+  });
+  const rest = Object.entries(GASES).filter(([k]) => gas[k] != null).map(([k, g]) => {
+    const idx = Math.round(subIndex(g.knots, gas[k]));
+    return row(g.label, num(gas[k]), g.unit ?? "µg/m³", idx, g.about, `About ${idx} on the index. This is the regional model's figure, not checked against stations, so it isn't counted in the AQI above.`);
+  });
+  const us = Object.keys(est.conc).length ? index(US, est.conc) : null;
+  const now = est.aqi == null ? null : cat(est.aqi);
+  $("#air").innerHTML = `<h2>What's in the air</h2><p class="note">Tap any of them for what it is and where it comes from.</p><ul class="air">${[...pm, ...rest].join("")}</ul>
+    <h3>Reading the number</h3>
+    <div class="scale" role="group" aria-label="AQI levels">${CATS.map((c, i) => `<button type="button" class="c-${c.key}" data-i="${i}" aria-pressed="${c === now}"><img src="${marble(c.key)}" alt="" width="64" height="64"><span>${i ? CATS[i - 1].max + 1 : 0}${i === 5 ? "+" : `&ndash;${c.max}`}</span></button>`).join("")}</div>
+    <p class="meaning" aria-live="polite"></p>
+    ${us != null ? `<p class="note">On the US scale this same air reads about <b>${us}</b>. That's why apps disagree: India and the US score identical air differently.</p>` : ""}`;
+  const buttons = [...document.querySelectorAll(".scale button")];
+  const pick = (i) => {
+    buttons.forEach((b, j) => b.setAttribute("aria-pressed", i === j));
+    $(".meaning").innerHTML = `<b>${CATS[i].label}${CATS[i] === now ? ", right now" : ""}.</b> ${CATS[i].means}`;
+  };
+  buttons.forEach((b, i) => { b.onclick = () => pick(i); });
+  pick(now ? CATS.indexOf(now) : 0);
 }
 
 function renderDays(est) {
   const days = new Map();
-  for (const h of est.hours) {
+  for (const h of [...est.past, ...est.hours]) {
     const k = h.t.toDateString();
-    if (!days.has(k)) days.set(k, []);
-    days.get(k).push(h.aqi);
+    if (!days.has(k)) days.set(k, Array(24).fill(null));
+    days.get(k)[h.t.getHours()] = h;
   }
-  const list = [...days].slice(0, 5).map(([k, v]) => ({ d: new Date(k), lo: Math.min(...v), hi: Math.max(...v) }));
-  const lo = Math.min(...list.map((x) => x.lo)), hi = Math.max(...list.map((x) => x.hi), lo + 1);
-  const pos = (v) => ((v - lo) / (hi - lo)) * 100;
-  $("#days").innerHTML = `<h2>Next 5 days</h2><ul class="days">${list.map((x, i) => `<li><span>${dayName(x.d, i)}</span>${faceImg(x.hi, cat(x.hi).label)}<span class="num lo">${x.lo}</span><span class="range"><i style="left:${pos(x.lo)}%;right:${100 - pos(x.hi)}%;background:linear-gradient(90deg,var(--${cat(x.lo).key}),var(--${cat(x.hi).key}))"></i></span><b class="num">${x.hi}</b></li>`).join("")}</ul>`;
+  const today = new Date().toDateString();
+  const list = [...days].filter(([k]) => k === today || new Date(k) > new Date()).slice(0, 5);
+  const box = $("#days");
+  box.innerHTML = `<h2>Next 5 days</h2><p class="note">Every hour of every day. Slide along a day to read it.</p>
+    <ul class="days">${list.map(([k, hs], i) => {
+      const v = hs.filter(Boolean).map((h) => h.aqi), mean = Math.round(v.reduce((x, y) => x + y, 0) / v.length);
+      return `<li>${faceImg(mean, cat(mean).label)}<div class="d"><b>${dayName(new Date(k), i)}</b><span class="say">${Math.min(...v)}&ndash;${Math.max(...v)}</span></div><canvas data-d="${i}" role="img" aria-label="${dayName(new Date(k), i)}: AQI from ${Math.min(...v)} to ${Math.max(...v)}, average ${mean}"></canvas></li>`;
+    }).join("")}</ul><div class="clock" aria-hidden="true"><span>12am</span><span>6am</span><span>12pm</span><span>6pm</span><span>12am</span></div>`;
+  const top = Math.max(120, ...list.flatMap(([, hs]) => hs.map((h) => h?.aqi ?? 0)));
+  const now = Date.now() - 3.6e6, clears = [];
+  box.querySelectorAll("canvas").forEach((c, d) => {
+    const hs = list[d][1], say = c.parentElement.querySelector(".say"), rest = say.innerHTML;
+    const paint = (on) => bars(c, hs.map((h) => h && { v: h.aqi / top, c: colour(h.aqi), dim: h.t < now }), on);
+    let on = -1;
+    const clear = () => { on = -1; paint(-1); say.innerHTML = rest; };
+    clears.push(clear);
+    scrub(c, (px) => {
+      const i = Math.max(0, Math.min(23, Math.floor(((px - c.getBoundingClientRect().left) / c.clientWidth) * 24)));
+      if (i === on) return;
+      clears.forEach((f) => f !== clear && f());
+      if (on >= 0) tick();
+      on = i;
+      paint(i);
+      say.innerHTML = hs[i] ? `<b class="num">${hs[i].aqi}</b> at ${hourLabel(hs[i].t)}` : rest;
+    }, clear);
+    paint(-1);
+  });
+}
+
+// Minute ventilation in litres, adult averages (US EPA Exposure Factors Handbook, table 6-2, rounded).
+const OUTINGS = [["walk", "Walk", 26], ["run", "Run", 50], ["play", "Sit outside", 12]];
+let outing = { kind: 1, mins: 30 };
+
+function renderPlan(est) {
+  const { open, best } = outdoors(est), now = est.hours[0];
+  const box = $("#plan");
+  if (!best) { box.innerHTML = ""; return; }
+  const [, name, litres] = OUTINGS[outing.kind];
+  const dose = (h) => (h.conc.pm25 * litres * outing.mins) / 1000; // ug breathed in
+  const worst = open.reduce((a, b) => (dose(b) > dose(a) ? b : a));
+  const less = Math.round((1 - dose(best) / dose(worst)) * 100);
+  const n = (v) => (v < 10 ? v.toFixed(1) : Math.round(v));
+  box.innerHTML = `<h2>Plan an outing</h2><p class="note">How much PM2.5 you'd actually breathe in, depending on when you go.</p>
+    <div class="pills" role="group" aria-label="Activity">${OUTINGS.map(([, l], i) => `<button type="button" data-k="${i}" aria-pressed="${i === outing.kind}">${l}</button>`).join("")}</div>
+    <div class="pills" role="group" aria-label="How long">${[15, 30, 60].map((m) => `<button type="button" data-m="${m}" aria-pressed="${m === outing.mins}">${m} min</button>`).join("")}</div>
+    <p class="plan">Go <b>${atTime(best)}</b>${less >= 8 ? ` and breathe in <b>${less}% less</b> than ${atTime(worst)}.` : ". It barely matters when: the air stays much the same."}</p>
+    <dl class="dose">${[["Best", best], ["If you go now", now], ["Worst", worst]].map(([l, h]) => `<div class="${cls(h.aqi)}"><dt>${l}<span>${h.lead ? when(h) : "now"}</span></dt><dd><i style="width:${Math.max(2, (dose(h) / Math.max(dose(worst), dose(now))) * 100)}%"></i><b class="num">${n(dose(h))} <small>µg</small></b></dd></div>`).join("")}</dl>
+    <p class="note">For an average adult at ${litres} litres of air a minute. ${cat(best.aqi).max > 200 ? "Even the best hour is bad air. Indoors is the better plan." : ""}</p>`;
+  for (const b of box.querySelectorAll("button")) b.onclick = () => {
+    outing = { kind: +(b.dataset.k ?? outing.kind), mins: +(b.dataset.m ?? outing.mins) };
+    renderPlan(est);
+  };
 }
 
 function stationRow(s, sub) {
@@ -259,88 +388,57 @@ function renderIndia() {
 }
 
 async function renderSkill() {
-  let s;
-  try { s = await getJSON("data/skill.json"); } catch { s = null; }
-  const leads = s && Object.keys(s.leads || {});
-  const names_ = { 2: "Within 2 km", 10: "2 to 10 km", 40: "10 to 40 km", 100: "40 to 100 km", 10000: "Over 100 km" };
-  const spots = Object.entries(data.check).sort((x, y) => x[0] - y[0]);
-  const far = spots.length ? `<h3>By distance to the nearest sensor</h3><table><thead><tr><th>Average error (AQI points)</th><th>Atmos</th><th>CAMS alone</th></tr></thead><tbody>${spots.map(([k, [, ours, cams]]) => `<tr><td>${names_[k]}</td><td class="num ${ours <= cams ? "win" : ""}">${ours}</td><td class="num ${cams < ours ? "win" : ""}">${cams}</td></tr>`).join("")}</tbody></table><p class="note">Tested by hiding real stations and estimating them from the rest, every update. The \u201clikely\u201d range is where two in three of those estimates landed.</p>` : "";
-  if (!leads?.length) {
-    $("#skill").innerHTML = `<h2>How good is this forecast?</h2><p class="note">Every hour Atmos logs its forecast for each station and scores it when the real reading arrives, next to the raw CAMS model and a "same as now" guess. Scoring has just started; the first numbers appear after a day of data.</p>${far}`;
-    return;
-  }
-  const names = { atmos: "Atmos (corrected)", cams: "CAMS model alone", persistence: "Same as now" };
-  const rows = Object.keys(names).map((m) => `<tr><td>${names[m]}</td>${leads.map((l) => {
-    const v = s.leads[l][m];
-    const best = Math.min(...Object.values(s.leads[l]).map((x) => x.mae));
-    return `<td class="num ${v && v.mae === best ? "win" : ""}">${v ? v.mae : "&ndash;"}</td>`;
-  }).join("")}</tr>`).join("");
-  const n = Math.max(...leads.map((l) => s.leads[l].atmos?.n || 0));
-  const a = s.leads["6"]?.atmos?.mae, c = s.leads["6"]?.cams?.mae;
-  const lede = a != null && c != null
-    ? `Six hours out, Atmos is off by ${a} AQI on average, against ${c} for the model it corrects.`
-    : "Average error against what stations actually measured.";
-  $("#skill").innerHTML = `<h2>How good is this forecast?</h2><p class="note">${lede}</p>
-    <table><thead><tr><th>Average error (AQI points)</th>${leads.map((l) => `<th>${l} h ahead</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
-    <p class="note">${n.toLocaleString("en-IN")} forecasts scored over ${s.days.length} day${s.days.length > 1 ? "s" : ""} (${esc(s.days[0])} to ${esc(s.days.at(-1))}). Lower is better.</p>${far}`;
+  const live = await getJSON("data/skill.json").catch(() => null);
+  const scored = live?.leads["24"] ? Object.fromEntries(Object.entries(live.leads).map(([l, m]) => [l, Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.mae]))])) : null;
+  const leads = scored ?? Object.fromEntries([1, 6, 24, 48].map((l) => [l, model.tested[l]]));
+  const table = (first, heads, rows) => `<table><thead><tr><th>${first}</th>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+  const names = { atmos: "Atmos", persistence: "Same as now", cams: "CAMS model alone" };
+  const rows = Object.entries(names).map(([m, name]) => `<tr><td>${name}</td>${Object.values(leads).map((v) => `<td class="num ${v[m] === Math.min(...Object.values(v)) ? "win" : ""}">${v[m]}</td>`).join("")}</tr>`);
+  const n = scored && Math.max(...Object.values(live.leads).map((m) => m.atmos.n));
+  const near = { 2: "Within 2 km", 10: "2 to 10 km", 40: "10 to 40 km", 100: "40 to 100 km", 10000: "Over 100 km" };
+  const spots = Object.entries(data.check).sort((x, y) => x[0] - y[0]).map(([k, [, ours, other]]) => `<tr><td>${near[k]}</td><td class="num ${ours <= other ? "win" : ""}">${ours}</td><td class="num ${other < ours ? "win" : ""}">${other}</td></tr>`);
+  $("#skill").innerHTML = `<h2>How good is this forecast?</h2><p class="note">A day ahead, Atmos is off by ${leads[24].atmos} AQI points on average. Assuming nothing changes is off by ${leads[24].persistence}.</p>
+    ${table("Average error (AQI points)", Object.keys(leads).map((l) => `${l} h ahead`), rows)}
+    <p class="note">${scored ? `${n.toLocaleString("en-IN")} live forecasts scored over ${live.days.length} day${live.days.length > 1 ? "s" : ""}, each against the reading that followed.` : "From a test on stations and weeks the model never saw (24 November to 12 December 2026). Live scores replace these after a day of running."} Lower is better.</p>
+    ${spots.length ? `<h3>By distance to the nearest sensor</h3>${table("Average error now", ["Atmos", "Nearest station"], spots)}<p class="note">Tested every hour by hiding real stations and estimating them from the rest. The \u201clikely\u201d range is where two in three of those estimates landed.</p>` : ""}`;
 }
 
 function initMap() {
-  map = L.map("map", { zoomControl: false, attributionControl: true, minZoom: 4 }).setView([22.5, 79], 5);
-  L.control.zoom({ position: "topright" }).addTo(map);
-  map.attributionControl.setPrefix(false);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  }).addTo(map);
-  layer = L.layerGroup().addTo(map);
-  map.on("click", (e) => {
-    setPlace({ lat: e.latlng.lat, lon: e.latlng.lng, name: "Dropped pin", admin: `${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)}` }, { fly: false });
-    setView("now");
+  map = createMap($("#map"), {
+    onPick({ lat, lon, name, city, station }) {
+      setPlace({ lat, lon, name, admin: station ? city : `${lat.toFixed(3)}, ${lon.toFixed(3)}` });
+      setView("now");
+    },
   });
   $("#legend").innerHTML = CATS.map((c, i) => `<span class="c-${c.key}">${i === 5 ? "400+" : c.max}</span>`).join("");
 }
 
-function drawStations() {
-  layer.clearLayers();
-  for (const s of data.stations) {
-    const icon = L.divIcon({ className: "", html: `<div class="mk ${cls(s.aqi)}">${s.aqi}</div>`, iconSize: [30, 30] });
-    L.marker([s.lat, s.lon], { icon, title: `${s.name}: ${s.aqi}` })
-      .on("click", () => { setPlace({ lat: s.lat, lon: s.lon, name: s.name, admin: s.city }, { fly: false }); setView("now"); })
-      .addTo(layer);
-  }
-}
-
-async function setPlace(p, { fly = true } = {}) {
+async function setPlace(p) {
   place = p;
   renderSaved();
-  localStorage.setItem("atmos:place", JSON.stringify(p));
+  store("atmos:place", JSON.stringify(p));
   history.replaceState(null, "", `#${p.lat.toFixed(4)},${p.lon.toFixed(4)},${encodeURIComponent(p.name)}`);
-  if (hereMarker) hereMarker.remove();
-  hereMarker = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: "", html: '<div class="mk here"></div>', iconSize: [18, 18] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
-  if (fly) {
-    const d = nearby(p)[0]?.d ?? 0;
-    const z = d < 15 ? 11 : d < 60 ? 9 : 7;
-    if (map.getSize().x) map.flyTo([p.lat, p.lon], z, { duration: 0.8 }); else map.setView([p.lat, p.lon], z, { animate: false });
-  }
-  const q = new URLSearchParams({ latitude: p.lat, longitude: p.lon, hourly: "pm2_5,pm10", forecast_days: 5, timezone: "Asia/Kolkata" });
-  let model;
-  try {
-    model = await getJSON(`https://air-quality-api.open-meteo.com/v1/air-quality?${q}`);
-  } catch {
-    toast("Couldn't reach the forecast service. Showing stations only.");
-    model = { hourly: { time: [], pm2_5: [], pm10: [] } };
-  }
+  map.setPlace(p);
+  const grid = (v) => (Math.round(v / CELL) * CELL).toFixed(1);
+  const cell = await getJSON(`data/grid/${grid(p.lat)}_${grid(p.lon)}.json?t=${data.updated}`).catch(() => null);
   if (place !== p) return;
-  renderPlace(p, estimate(p, model));
+  if (!cell) toast("Couldn't load the forecast for this spot. Showing the latest readings.");
+  renderPlace(p, estimate(p, cell));
 }
 
 let shown = null;
 function renderPlace(p, est) {
   shown = [p, est];
   renderHero(p, est);
-  if (est.hours.length) { renderHours(est); renderDays(est); }
+  if (est.hours.length > 1) { renderHours(est); renderPlan(est); renderDays(est); }
+  else for (const id of ["#hours", "#plan", "#days"]) $(id).innerHTML = "";
+  renderAir(est);
   renderNearby(est);
+}
+
+const same = (a, b) => a.lat === b.lat && a.lon === b.lon && a.name === b.name;
+function store(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* storage is blocked or full: nothing is remembered */ }
 }
 
 function savedPlaces() {
@@ -349,17 +447,17 @@ function savedPlaces() {
 
 function toggleSaved(p) {
   const list = savedPlaces();
-  const i = list.findIndex((s) => s.name === p.name);
+  const i = list.findIndex((s) => same(s, p));
   if (i >= 0) list.splice(i, 1); else list.push({ lat: p.lat, lon: p.lon, name: p.name, admin: p.admin });
-  localStorage.setItem("atmos:saved", JSON.stringify(list.slice(-8)));
+  store("atmos:saved", JSON.stringify(list.slice(-8)));
   renderSaved();
-  setPlace(p, { fly: false });
+  setPlace(p);
 }
 
 function renderSaved() {
   $("#saved").innerHTML = savedPlaces().map((p, i) => {
-    const s = nearby(p)[0];
-    return `<button class="chip ${place?.name === p.name ? "on" : ""}" type="button" data-i="${i}"><span class="sq num ${cls(s?.aqi)}">${s?.aqi ?? "--"}</span>${esc(p.name)}</button>`;
+    const { aqi } = nowcast(p);
+    return `<button class="chip ${place && same(place, p) ? "on" : ""}" type="button" data-i="${i}"><span class="sq num ${cls(aqi)}">${aqi ?? "--"}</span>${esc(p.name)}</button>`;
   }).join("");
 }
 
@@ -374,7 +472,6 @@ function setView(v) {
   for (const b of document.querySelectorAll(".tabs button")) b.toggleAttribute("aria-current", b.dataset.tab === v);
   document.querySelector(".tabs [aria-current]")?.setAttribute("aria-current", "page");
   scrollTo({ top: 0 });
-  if (v === "map") requestAnimationFrame(() => map.invalidateSize());
   if (v === "now" && shown) renderPlace(...shown);
 }
 
@@ -398,37 +495,38 @@ function wireUI() {
     $("#results").hidden = true;
     $("#q").value = "";
     $("#q").blur();
-    setPlace({ lat: r.latitude, lon: r.longitude, name: r.name, admin: [r.admin2, r.admin1].filter(Boolean).join(", ") });
+    setPlace({ lat: r.lat, lon: r.lon, name: r.name, admin: r.admin });
     setView("now");
   };
   $("#q").addEventListener("input", (e) => {
     clearTimeout(timer);
     const q = e.target.value.trim();
+    results = [];
     if (q.length < 2) { $("#results").hidden = true; return; }
     timer = setTimeout(async () => {
-      try {
-        const r = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name: q, count: 8, countryCode: "IN", language: "en" })}`);
-        results = r.results || [];
-      } catch { results = []; }
+      const found = await searchPlaces(q);
+      if ($("#q").value.trim() !== q) return; // cleared, picked or retyped meanwhile
+      results = found;
       $("#results").innerHTML = results.length
-        ? results.map((r, i) => `<li role="option" data-i="${i}">${esc(r.name)}<small>${esc([r.admin2, r.admin1].filter(Boolean).join(", "))}</small></li>`).join("")
+        ? results.map((r, i) => `<li role="option" data-i="${i}">${esc(r.name)}<small>${esc(r.admin)}</small></li>`).join("")
         : `<li aria-disabled="true">No match in India</li>`;
       $("#results").hidden = false;
-    }, 250);
+    }, 100);
   });
   $("#results").addEventListener("click", (e) => {
     const li = e.target.closest("li[data-i]");
     if (li) pick(results[+li.dataset.i]);
   });
-  $("#search").addEventListener("submit", (e) => {
+  $("#search").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (results[0]) pick(results[0]);
+    const top = results[0] ?? (await searchPlaces($("#q").value.trim()))[0]; // Enter can beat the list
+    if (top) pick(top);
   });
 
   $("#theme").onclick = () => {
     const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = t;
-    localStorage.setItem("atmos:theme", t);
+    store("atmos:theme", t);
     syncThemeColor();
     if (shown) renderPlace(...shown);
   };
@@ -442,15 +540,17 @@ function wireUI() {
         setPlace({ ...p, name: "Your location", admin: s ? `Near ${s.name}${s.city ? ", " + s.city : ""}` : "" });
         setView("now");
       },
-      () => toast("Location permission was denied. Search for a place instead."),
+      (err) => toast(err.code === 1 ? "Location permission was denied. Search for a place instead." : "Couldn't find your location. Try again, or search for a place."),
       { enableHighAccuracy: true, timeout: 10000 },
     );
   };
 }
 
 function initialPlace() {
-  const h = decodeURIComponent(location.hash.slice(1)).split(",");
-  if (h.length >= 3 && !isNaN(+h[0]) && !isNaN(+h[1])) return { lat: +h[0], lon: +h[1], name: h.slice(2).join(",") };
+  try {
+    const [lat, lon, ...name] = decodeURIComponent(location.hash.slice(1)).split(",");
+    if (name.length && +lat > 6 && +lat < 38 && +lon > 67 && +lon < 98) return { lat: +lat, lon: +lon, name: name.join(",") };
+  } catch { /* a link cut short */ }
   try { return JSON.parse(localStorage.getItem("atmos:place")) || DEFAULT; } catch { return DEFAULT; }
 }
 
@@ -460,17 +560,31 @@ async function refresh() {
   } catch {
     toast("Station data is unavailable right now.");
   }
-  drawStations();
+  map.setStations(data.stations, colour);
   renderIndia();
   renderSaved();
 }
 
-addEventListener("resize", () => shown && renderPlace(...shown));
+let width = innerWidth;
+addEventListener("resize", () => { // phones also fire this when the address bar or keyboard moves
+  if (innerWidth === width) return;
+  width = innerWidth;
+  if (shown) renderPlace(...shown);
+});
 initMap();
 wireUI();
 syncThemeColor();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+model = await getJSON("model.json").catch(() => getJSON("model.json")).catch((e) => { toast("Couldn't load Atmos. Check your connection and reopen it."); throw e; });
 await refresh();
 setPlace(initialPlace());
 renderSkill();
-setInterval(async () => { await refresh(); if (place) setPlace(place, { fly: false }); }, 15 * 60 * 1000);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+let checked = Date.now();
+async function update() {
+  if (document.hidden || Date.now() - checked < 10 * 60 * 1000) return;
+  checked = Date.now();
+  await refresh();
+  setPlace(place);
+}
+setInterval(update, 60 * 1000);
+document.addEventListener("visibilitychange", update);

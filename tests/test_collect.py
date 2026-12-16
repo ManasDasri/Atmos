@@ -1,65 +1,92 @@
+import json
 import math
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
 
 import collect  # noqa: E402
 
+HOUR = 500000
+CELL = {"t0": HOUR - 48, **{k: [base + amp * math.sin(i / 3) for i in range(168)] for k, base, amp in
+        (("pm25", 60, 30), ("pm10", 90, 40), ("mix", 400, 350), ("wind", 8, 5), ("hum", 55, 20), ("rain", 1, 1))}}
+DAY = [80 + 30 * math.cos(i / 4) for i in range(24)]
+
+
+def station(i, lat, lon, value):
+    return {"id": i, "lat": lat, "lon": lon, "aqi": collect.naqi({"pm25": value})[0], "t": HOUR * 3600,
+            "c": {"pm25": value}, "h": {"pm25": [value] * 24}}
+
 
 def test_india_boundary():
-    assert collect.inside(77.59, 12.97)
-    assert collect.inside(77.21, 28.61)
-    assert not collect.inside(90.41, 23.81)
-    assert not collect.inside(85.32, 27.71)
+    assert collect.inside(77.59, 12.97) and collect.inside(77.21, 28.61)
+    assert not collect.inside(90.41, 23.81) and not collect.inside(85.32, 27.71)
 
 
-def test_indian_aqi_from_us_readings():
-    assert collect.conc_from_us("pm25", 100) == 35.5
+def test_indian_aqi():
     assert collect.naqi({"pm25": 60, "pm10": 100}) == (100, "pm25")
     assert collect.naqi({"pm25": 45, "pm10": 250}) == (200, "pm10")
     assert collect.naqi({"pm25": 9999})[0] == 500
     assert collect.naqi({}) == (None, None)
 
 
-def test_correction_fades_to_the_country_wide_bias():
-    assert collect.log_ratio(900, 50) == math.log(6)
-    assert collect.log_ratio(150, None) is None
-    assert round(collect.corrected(100, math.log(2), 0, 0)) == 200
-    assert round(collect.corrected(100, math.log(2), 0, 24 * 20)) == 100
+def test_a_reading_belongs_to_the_hour_it_measured_and_dead_channels_are_dropped():
+    hist = {}
+    collect.add_reading(hist, 7, "pm25", "1970-01-01T10:00:00+00:00", 41.26)
+    collect.add_reading(hist, 7, "pm25", "1970-01-01T12:00:00+00:00", 0)
+    assert hist == {"7": {"pm25": {"9": 41.3}}}
+    assert collect.last_day({"9": 41.3, "5": 20}, 9)[:5] == [41.3, 41.3, 41.3, 20, 20]
 
 
-def test_spatial_follows_near_stations_and_falls_back_far_away():
-    near = [{"lat": 20 + i / 100, "lon": 75, "_lr": {"pm25": 0.8}} for i in range(8)]
-    assert collect.spatial(near, "pm25", 0, {"lat": 20.03, "lon": 75.01})[0] > 0.6
-    value, dist = collect.spatial(near, "pm25", 0, {"lat": 32, "lon": 90})
-    assert abs(value) < 0.05 and dist > 1000
+def test_place_near_a_severe_station_never_reads_clean():
+    severe = station(1, 28.12, 75.40, 400)
+    around = [station(i + 2, 28.12 + i / 2, 76.2, 60) for i in range(4)]
+    value, dist = collect.spatial([severe, *around], "pm25", {"lat": 28.13, "lon": 75.41})
+    assert value > 120 and dist < 3
 
 
-def test_pm25_only_sensors_are_not_overruled_by_a_far_pm10_station():
-    local = [{"lat": 23.2 + i / 20, "lon": 85.9, "_lr": {"pm25": -1.5}} for i in range(4)]
-    far = {"lat": 24.5, "lon": 85.9, "_lr": {"pm25": -0.4, "pm10": 0.5}}
-    stations = [*local, far]
-    spot = {"lat": 23.21, "lon": 85.91}
-    before = collect.spatial(stations, "pm10", 0.5, spot)[0]
-    collect.fill_pm10(stations)
-    assert "_fill" not in far
-    assert collect.spatial(stations, "pm10", 0.5, spot)[0] < before - 0.4
+def test_skill_scores_a_forecast_once_the_reading_arrives(monkeypatch):
+    monkeypatch.setattr(collect, "read_cell", lambda *_: CELL)
+    state = {}
+    now = {**station(7, 20, 75, 80), "h": {"pm25": DAY}}
+    collect.update_skill(state, [now], HOUR)
+    assert f"7:{HOUR + 6}" in state["pending"]
+    later = {**now, "aqi": now["aqi"] + 10, "t": (HOUR + 6) * 3600}
+    collect.update_skill(state, [later], HOUR + 6)
+    leads = collect.summarize(state["days"])["leads"]
+    assert leads["6"]["persistence"] == {"mae": 10.0, "n": 1}
 
 
-def test_skill_scores_forecasts_once_truth_arrives():
-    series = {h: {"pm25": 60.0} for h in range(990, 1040)}
-    st = {"id": 7, "aqi": 200, "_lr": {"pm25": math.log(1.5)}, "_obs_h": 1000, "_series": series}
-    means = {"pm25": 0.0}
-    state = collect.update_skill({}, [st], 1000, means)
-    assert "7:1001" in state["pending"] and "7:1024" in state["pending"]
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_browser_and_collector_forecast_the_same():
+    cases = [(p, lead) for p in collect.POLS for lead in (1, 5, 24, 31, 96, 110)]
+    page = [DAY, CELL, collect.MODEL, cases, NEAR, {"kernel": collect.KERNEL, "neighbours": 30}]
+    script = f"""import {{ forecast, lastDay }} from {json.dumps((ROOT / 'site' / 'forecast.js').as_uri())};
+const [day, cell, model, cases, near, opts] = {json.dumps(page)};
+const ahead = cases.map(([p, l]) => forecast(day, cell, p, {HOUR}, l, model));
+console.log(JSON.stringify([...ahead, lastDay(near, "pm25", opts)[0]]));"""
+    run = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    got = json.loads(run.stdout)
+    want = [collect.forecast(DAY, CELL, p, HOUR, lead) for p, lead in cases] + [collect.spatial(STATIONS, "pm25", SPOT)[0]]
+    assert got == pytest.approx(want, rel=1e-6)
 
-    later = {**st, "aqi": 190, "_obs_h": 1001}
-    state = collect.update_skill(state, [later], 1001, means)
-    lead1 = next(iter(state["days"].values()))["1"]
-    assert lead1["persistence"] == [10, 1]
-    assert lead1["cams"] == [90, 1]
-    assert lead1["atmos"][1] == 1 and lead1["atmos"][0] < 90
 
-    summary = collect.summarize(state["days"])
-    assert summary["leads"]["1"]["cams"] == {"mae": 90.0, "n": 1}
+STATIONS = [station(i, 20 + i / 7, 75 + (i * i % 5) / 6, 40 + 25 * i) for i in range(7)]
+SPOT = {"lat": 20.3, "lon": 75.2}
+NEAR = sorted(({**s, "d": collect.km(SPOT, s)} for s in STATIONS), key=lambda s: s["d"])
+
+
+def test_stations_share_a_clock_and_keep_a_slightly_late_pollutant():
+    info = {"id": 1, "name": "A", "city": "", "lat": 28.6, "lon": 77.2}
+    pm25 = {str(HOUR - i): 50 + i for i in range(1, 25)}  # an hour behind the network
+    pm10 = {str(HOUR - i): 90 + i for i in range(25)}
+    both = collect.build_station(info, {"1": {"pm25": pm25, "pm10": pm10}}, HOUR)
+    assert both["c"] == {"pm25": 51, "pm10": 90} and both["h"]["pm25"][:3] == [51, 51, 52] and both["t"] == HOUR * 3600
+    late = collect.build_station(info, {"1": {"pm25": pm25}}, HOUR)
+    assert late["t"] == (HOUR - 1) * 3600 and late["h"]["pm25"][2] == 52
+    assert collect.build_station(info, {"1": {"pm25": pm25}}, HOUR + 2) is None

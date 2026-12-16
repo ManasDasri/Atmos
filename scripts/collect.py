@@ -18,7 +18,9 @@ STATE_URL = os.environ.get("ATMOS_STATE_URL", "https://atmos.nyxenn.xyz/data/sta
 INDIA = json.loads((Path(__file__).parent / "india.json").read_text())
 MODEL = json.loads((ROOT / "site" / "model.json").read_text())
 
-STALE_H = 3
+STALE_H = 6  # a station this late still beats its neighbours, once its own forecast carries it to the present
+PAST = 24 * 14  # hours of readings behind a forecast
+AHEAD = 54  # hours published from the current one: the 48 the app shows, and slack for a late run
 LEADS = (1, 6, 24)
 SKILL_DAYS = 7
 CELL = 0.4
@@ -26,7 +28,9 @@ GRID_MAX_AGE_H = 12  # CAMS updates twice a day; 2 x 2,112 cells x 2 calls stays
 NEIGHBOURS = 30
 # How alike two stations' log readings are, by distance: (variance, length km) terms plus station noise.
 # Chosen by hiding each station in turn. site/app.js reads these from now.json.
-KERNEL = {"terms": [[0.1, 20], [0.25, 300]], "noise": 0.06}
+KERNEL = {"terms": [[0.1, 20], [0.25, 300]], "noise": 0.15}
+# How far a station's unusual PM10 tells of its PM2.5, and the other way round, where it only measures one.
+BORROW = {"pm25": 0.7, "pm10": 0.5}
 BUCKETS = (2, 10, 40, 100, 10000)
 POLS = {"pm25": 2, "pm10": 1}  # OpenAQ parameter ids
 AIR = {"pm25": "pm2_5", "pm10": "pm10", "no2": "nitrogen_dioxide", "o3": "ozone", "so2": "sulphur_dioxide",
@@ -130,13 +134,13 @@ def fetch_latest(stations, hist, now_h):
 
 
 def backfill(stations, hist, now_h):
-    """First run only: the last day, one sensor a second to stay under OpenAQ's 60 requests a minute."""
-    since = datetime.fromtimestamp((now_h - 25) * 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """First run only: the last two weeks, one sensor a second to stay under OpenAQ's 60 requests a minute."""
+    since = datetime.fromtimestamp((now_h - PAST) * 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for s in stations.values():
         for sensor, pol in s["sensors"].items():
             started = time.monotonic()
             try:
-                for r in openaq(f"sensors/{sensor}/hours", datetime_from=since, limit=30):
+                for r in openaq(f"sensors/{sensor}/hours", datetime_from=since, limit=PAST + 24):
                     add_reading(hist, s["id"], pol, r["period"]["datetimeTo"]["utc"], r["value"])
             except OSError as e:  # OpenAQ fails on the odd sensor; its history then builds up hour by hour
                 print(f"no history for sensor {sensor}: {e}")
@@ -199,27 +203,60 @@ def cov(d):
     return sum(v * math.exp(-d / length) for v, length in KERNEL["terms"])
 
 
-def spatial(stations, pol, target, hide_km=0):
-    """Ordinary kriging of log readings at target from other stations at least hide_km away: (ug/m3, nearest km)."""
-    near = sorted((d, i) for i, s in enumerate(stations)
-                  if s is not target and pol in s["c"] and (d := km(target, s)) >= hide_km)[:NEIGHBOURS]
+def weigh(target, near):
+    """Ordinary kriging weights for [(km, station)]."""
+    a = [[cov(km(p, q)) + (KERNEL["noise"] if p is q else 0) for _, q in near] for _, p in near]
+    own, one = solve(a, [cov(d) for d, _ in near]), solve(a, [1] * len(near))
+    spare = (1 - sum(own)) / sum(one)
+    return [w + spare * v for w, v in zip(own, one)]
+
+
+def blend(stations, pol, target, hide_km=0):
+    """Log readings at target, one per published hour, from other stations at least hide_km away. None if there are none."""
+    near = sorted(((d, s) for s in stations if s is not target and pol in s["f"] and (d := km(target, s)) >= hide_km),
+                  key=lambda x: x[0])[:NEIGHBOURS]
     if not near:
-        return None, None
-    pts = [stations[i] for _, i in near]
-    a = [[cov(km(p, q)) + (KERNEL["noise"] if p is q else 0) for q in pts] for p in pts]
-    w1, wy = solve(a, [1] * len(pts)), solve(a, [math.log(p["c"][pol]) for p in pts])
-    mu = sum(wy) / sum(w1)
-    return math.exp(mu + sum(cov(d) * (y - mu * o) for (d, _), y, o in zip(near, wy, w1))), near[0][0]
+        return None
+    weights = weigh(target, near)
+    return [sum(w * math.log(v) for w, v in zip(weights, hour)) for hour in zip(*(s["f"][pol] for _, s in near))]
 
 
-def last_day(readings, hour):
-    """24 hourly values ending at hour, newest first, gaps filled from the nearest hour that has one."""
-    have = {hour - int(h): v for h, v in readings.items() if 0 <= hour - int(h) < 24}
-    return [have[min(have, key=lambda k: abs(k - i))] for i in range(24)]
+def last_day(y):
+    """The newest 24 of y (newest first), gaps filled from the nearest hour that has a reading."""
+    have = [i for i, v in enumerate(y[:24]) if v is not None]
+    return [y[min(have, key=lambda k: abs(k - i))] for i in range(24)]
 
 
-def features(day, cell, pol, hour, lead):
-    """What the forecast looks at, or None if the cell doesn't reach. site/forecast.js has the same list in the same order."""
+def log(v):
+    return math.log(max(v, 3))
+
+
+def mean(v, default=None):
+    v = [x for x in v if x is not None]
+    return sum(v) / len(v) if v else default
+
+
+def habits(y):
+    """What a station's last two weeks say. y: PAST hourly ug/m3, newest first, None where missing. Everything in logs."""
+    day = last_day(y)
+    y = [None if v is None else log(v) for v in y]
+    days = [y[i:i + 24] for i in range(0, PAST, 24)]
+    level = [mean(d) if sum(v is not None for v in d) >= 8 else None for d in days]
+    level[0] = level[0] or mean(days[0])
+    round_hour = [mean(y[max(0, i - 1):i + 2]) for i in range(PAST)]  # an hour either side, so one spike isn't a habit
+    out = {"day": [log(v) for v in day], "recent": [log(sum(day[:n]) / n) for n in (1, 3, 6, 24)]}
+    week = mean(level[:7])
+    out["level"] = [level[1] if level[1] is not None else out["recent"][3], week, mean(level)]
+    out["same3"] = [mean([round_hour[i + 24 * d] for d in range(3)], out["day"][i]) for i in range(24)]
+    out["same7"] = [mean([round_hour[i + 24 * d] for d in range(7)], out["day"][i]) for i in range(24)]
+    out["shape"] = [mean([round_hour[i + 24 * d] - level[d] for d in range(PAST // 24)
+                          if level[d] is not None and round_hour[i + 24 * d] is not None], 0) for i in range(24)]
+    out["rise"] = out["recent"][0] - (out["recent"][0] if round_hour[24] is None else round_hour[24])
+    return out
+
+
+def features(past, cell, pol, hour, lead):
+    """What the forecast looks at, or None if the cell doesn't reach. past: habits() of readings up to hour."""
     n, f = hour - cell["t0"], hour - cell["t0"] + lead
     if n < 23 or f >= len(cell[pol]):
         return None
@@ -227,28 +264,28 @@ def features(day, cell, pol, hour, lead):
     try:
         sky = [[math.log(max(cell["mix"][i], 20)), math.log1p(cell["wind"][i]), cell["hum"][i] / 100,
                 math.log1p(cell["rain"][i])]
-               for i in range(n - 23, f + 1)]
+               for i in (*range(n - 23, n + 1), *range(f - 23, f + 1))]
         cams_now, cams_then = sum(cams[n - 23:n + 1]) / 24, sum(cams[f - 23:f + 1]) / 24
     except TypeError:  # a gap in the grid
         return None
     sky_now = [sum(v) / 24 for v in zip(*sky[:24])]
-    sky_then = [sum(v) / 24 for v in zip(*sky[-24:])]
-
-    def log(v):
-        return math.log(max(v, 3))
+    sky_then = [sum(v) / 24 for v in zip(*sky[24:])]
 
     def clock(h):
         return [fn(2 * math.pi * k * ((h + 5.5) % 24) / 24) for k in (1, 2, 3) for fn in (math.sin, math.cos)]
 
-    return [log(day[0]), log(sum(day[:3]) / 3), log(sum(day[:6]) / 6), log(sum(day) / 24), log(day[-lead % 24]),
+    ago, year = -lead % 24, 2 * math.pi * (hour + lead) / 24 / 365.25
+    return [*past["recent"], past["day"][ago],
             log(cams_now), log(cams[n]), log(cams[f]), log(cams_then),
             *sky[-1], *(a - b for a, b in zip(sky[-1], sky_now)), *(a - b for a, b in zip(sky_then, sky_now)),
-            *clock(hour + lead), *clock(hour)]
+            *clock(hour + lead), *clock(hour),
+            *past["level"], past["same3"][ago], past["same7"][ago], past["shape"][ago] - past["shape"][0],
+            past["shape"][ago], past["rise"], math.sin(year), math.cos(year)]
 
 
-def forecast(day, cell, pol, hour, lead):
+def forecast(past, cell, pol, hour, lead):
     """ug/m3 at hour + lead, blending the two trained leads either side."""
-    x = features(day, cell, pol, hour, lead)
+    x = features(past, cell, pol, hour, lead)
     if x is None:
         return None
     leads, rows = MODEL["leads"], MODEL[pol]
@@ -259,60 +296,89 @@ def forecast(day, cell, pol, hour, lead):
     return math.exp(at[0] + (at[1] - at[0]) * max(0, min(1, share)))
 
 
-def build_station(s, hist, hour):
-    """hour: the network's newest hour. Every station's day ends there, so values at the same position share a clock hour;
-    one that reports later carries its last reading forward. t is when it was really read."""
-    past = {p: {h: v for h, v in r.items() if int(h) <= hour} for p, r in hist.get(str(s["id"]), {}).items()}
-    mine = {p: h for p, h in past.items() if h and hour - max(map(int, h)) < STALE_H}
-    if not mine:
+def build_station(s, hist, now_h, cell):
+    """c: the last measured values, at hour t. f: ug/m3 for AHEAD hours from now_h, forecast from each pollutant's own
+    last reading, so nothing old is ever passed off as now."""
+    c, f, ends = {}, {}, {}
+    for pol, readings in hist.get(str(s["id"]), {}).items():
+        own = max((int(h) for h in readings if int(h) <= now_h), default=0)
+        if now_h - own > STALE_H:
+            continue
+        y = [readings.get(str(own - i)) for i in range(PAST)]
+        if None not in y[:12] and len(set(y[:12])) == 1:
+            continue  # a stuck sensor repeats itself
+        past = habits(y)
+        ahead = [y[0] if h == own else forecast(past, cell, pol, own, h - own) for h in range(now_h, now_h + AHEAD)]
+        if None not in ahead:
+            c[pol], f[pol], ends[pol] = y[0], ahead, own
+    if not c:
         return None
-    own = max(int(h) for p in mine.values() for h in p)
-    day = {p: last_day(h, hour) for p, h in mine.items()}
-    c = {p: v[0] for p, v in day.items()}
-    if all(len(set(v[:12])) == 1 for v in day.values()) and all(len(h) >= 12 for h in mine.values()):
-        return None  # a stuck sensor repeats itself
-    aqi, dom = naqi(c)
-    return {**{k: s[k] for k in ("id", "name", "city", "lat", "lon")}, "aqi": aqi, "dom": dom, "t": own * 3600, "c": c,
-            "h": {p: [round(v) if v >= 10 else v for v in d] for p, d in day.items()}}
+    return {**{k: s[k] for k in ("id", "name", "city", "lat", "lon")}, "t": max(ends.values()), "c": c, "f": f}
+
+
+def fill_missing(stations):
+    """A station with one pollutant gets the other from its neighbours, shifted by how unusual its own one is there."""
+    filled = []
+    for s in stations:
+        for pol, other in (("pm25", "pm10"), ("pm10", "pm25")):
+            if pol not in s["f"]:
+                theirs, usual = blend(stations, pol, s), blend(stations, other, s)
+                if theirs and usual:
+                    filled.append((s, pol, [math.exp(a + BORROW[pol] * (math.log(v) - b))
+                                            for a, b, v in zip(theirs, usual, s["f"][other])]))
+    for s, pol, values in filled:  # only now, so no guess feeds another
+        s["f"][pol] = values
 
 
 def spot_check(stations, sample=150):
     """Hide a station (and everything within 0/10/40/100 km of it), estimate it from the rest, compare.
     Returns {bucket km: [n, AQI error, error of using the nearest station as is, log error that two in three stay within]}."""
     rows = {b: [] for b in BUCKETS}
+    full = [s for s in stations if len(s["c"]) == 2]
+    for s in full:
+        s["now"] = naqi({p: v[0] for p, v in s["f"].items()})[0]
     for hide in (0, 10, 40, 100):
-        for s in stations[::max(1, len(stations) // sample)]:
-            est = {p: spatial(stations, p, s, hide) for p in s["c"]}
-            ours = {p: v for p, (v, _) in est.items() if v}
-            if not ours:
+        for s in full[::max(1, len(full) // sample)]:
+            est = {p: blend(full, p, s, hide) for p in POLS}
+            if None in est.values():
                 continue
-            truth, got = naqi({p: s["c"][p] for p in ours})[0], naqi(ours)[0]
-            d, near = min((km(s, o), o["aqi"]) for o in stations if o is not s and km(s, o) >= hide)
-            off = abs(math.log(max(got, 1) / max(truth, 1)))
-            rows[next(b for b in BUCKETS if d <= b)].append((abs(got - truth), abs(near - truth), off))
+            got = naqi({p: math.exp(v[0]) for p, v in est.items()})[0]
+            d, near = min((km(s, o), o["now"]) for o in full if o is not s and km(s, o) >= hide)
+            off = abs(math.log(max(got, 1) / max(s["now"], 1)))
+            rows[next(b for b in BUCKETS if d <= b)].append((abs(got - s["now"]), abs(near - s["now"]), off))
+    for s in full:
+        del s["now"]
     return {str(b): [len(r), round(sum(x[0] for x in r) / len(r), 1), round(sum(x[1] for x in r) / len(r), 1),
                      round(sorted(x[2] for x in r)[int(len(r) * 2 / 3)], 3)] for b, r in rows.items() if len(r) >= 20}
 
 
-def update_skill(state, stations, newest):
+def update_skill(state, stations, hist):
+    """pending: {station:hour: [[lead, Atmos, CAMS, same as now]]}, each scored once that hour's reading is in."""
     pending, days = state.setdefault("pending", {}), state.setdefault("days", {})
-    for s in stations:
-        for lead, *guesses in pending.pop(f"{s['id']}:{s['t'] // 3600}", []):
-            day = datetime.fromtimestamp(s["t"], timezone.utc).strftime("%Y-%m-%d")
+    for key in list(pending):
+        sid, hour = key.split(":")
+        real = {p: r.get(hour) for p, r in hist.get(sid, {}).items()}
+        if len(real) < 2 or None in real.values():
+            continue
+        day = datetime.fromtimestamp(int(hour) * 3600, timezone.utc).strftime("%Y-%m-%d")
+        for lead, *guesses in pending.pop(key):
             for model, guess in zip(("atmos", "cams", "persistence"), guesses):
                 tot = days.setdefault(day, {}).setdefault(str(lead), {}).setdefault(model, [0, 0])
-                tot[0] += abs(guess - s["aqi"])
+                tot[0] += abs(guess - naqi(real)[0])
                 tot[1] += 1
-        cell = read_cell(s["lat"], s["lon"])
-        for lead in LEADS if cell else ():
-            ours = {p: forecast(s["h"][p], cell, p, newest, lead) for p in s["c"]}
-            if None in ours.values():
-                continue
-            raw = {p: cell[p][newest + lead - cell["t0"]] for p in s["c"]}
-            slot = pending.setdefault(f"{s['id']}:{newest + lead}", [])
-            if all(e[0] != lead for e in slot):
-                slot.append([lead, naqi(ours)[0], naqi(raw)[0], s["aqi"]])
-    state["pending"] = {k: v for k, v in pending.items() if int(k.split(":")[1]) > newest - 6}
+    for s in stations:
+        cell, now = read_cell(s["lat"], s["lon"]), {p: hist[str(s["id"])][p].get(str(s["t"])) for p in s["c"]}
+        if cell is None or len(now) < 2 or None in now.values():
+            continue
+        past = {p: habits([hist[str(s["id"])][p].get(str(s["t"] - i)) for i in range(PAST)]) for p in POLS}
+        for lead in LEADS:
+            ours = {p: forecast(past[p], cell, p, s["t"], lead) for p in POLS}
+            slot = pending.setdefault(f"{s['id']}:{s['t'] + lead}", [])
+            if None not in ours.values() and all(e[0] != lead for e in slot):
+                raw = {p: cell[p][s["t"] + lead - cell["t0"]] for p in POLS}
+                slot.append([lead, naqi(ours)[0], naqi(raw)[0], naqi(now)[0]])
+    newest = max(s["t"] for s in stations)
+    state["pending"] = {k: v for k, v in pending.items() if v and int(k.split(":")[1]) > newest - 12}
     state["days"] = {d: days[d] for d in sorted(days)[-SKILL_DAYS:]}
 
 
@@ -347,7 +413,7 @@ def main():
     fetch_latest(known, hist, now_h)
     if first_run:
         backfill({i: s for i, s in known.items() if str(i) in hist}, hist, now_h)
-    state["hist"] = hist = {s: {p: {h: v for h, v in r.items() if int(h) > now_h - 26} for p, r in pols.items()}
+    state["hist"] = hist = {s: {p: {h: v for h, v in r.items() if int(h) >= now_h - PAST - STALE_H} for p, r in pols.items()}
                             for s, pols in hist.items()}
     try:
         fetch_grid(now_h)
@@ -355,19 +421,20 @@ def main():
         if not (OUT / "grid" / "at.json").exists():
             raise
         print(f"kept the last forecast grid: {e}")  # it reaches five days out
-    # The last full hour: the few sensors that report mid-hour must not make everyone else look late.
-    newest = max((int(h) for pols in hist.values() for r in pols.values() for h in r if int(h) < now_h), default=0)
-    stations = [st for s in known.values() if (st := build_station(s, hist, newest))]
-    if now_h - newest > STALE_H or len(stations) < 100:
-        sys.exit(f"only {len(stations)} stations, newest reading {now_h - newest} h old: keeping the last good files")
-    update_skill(state, stations, newest)
+    stations = [st for s in known.values() if (cell := read_cell(s["lat"], s["lon"]))
+                and (st := build_station(s, hist, now_h, cell))]
+    if len(stations) < 100:
+        sys.exit(f"only {len(stations)} stations: keeping the last good files")
+    update_skill(state, stations, hist)
     check = spot_check(stations)
+    fill_missing(stations)
     for s in stations:  # what the neighbours say this one should read, so the app can doubt a lone clean sensor
-        s["near"] = naqi({p: spatial(stations, p, s)[0] for p in POLS})[0]
+        s["near"] = naqi({p: math.exp(blend(stations, p, s)[0]) for p in POLS})[0]
+        s["f"] = {p: [round(v) if v >= 10 else round(v, 1) for v in vs] for p, vs in s["f"].items()}
 
     OUT.mkdir(parents=True, exist_ok=True)
-    now = {"updated": now_h * 3600, "hour": newest, "kernel": KERNEL, "neighbours": NEIGHBOURS,
-           "check": check, "stations": stations}
+    now = {"hour": now_h, "kernel": KERNEL, "neighbours": NEIGHBOURS, "leads": MODEL["leads"], "spread": MODEL["spread"],
+           "tested": MODEL["tested"], "check": check, "stations": stations}
     for name, body in (("now", now), ("skill", summarize(state["days"])), ("state", state)):
         (OUT / f"{name}.json").write_text(json.dumps(body, separators=(",", ":"), ensure_ascii=False))
     print(f"{len(stations)} of {len(known)} stations fresh, check {check}")

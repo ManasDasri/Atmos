@@ -1,6 +1,6 @@
 const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
   3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
-const threshold = (x, y) => (BAYER[(y & 7) * 8 + (x & 7)] + 0.5) / 64;
+export const threshold = (x, y) => (BAYER[(y & 7) * 8 + (x & 7)] + 0.5) / 64;
 
 /** Draw square dots on a `cell` px grid wherever pick(x, y) gives a colour. */
 function dots(canvas, cell, dot, pick) {
@@ -36,14 +36,12 @@ export function under(canvas, pts, colours) {
   });
 }
 
-/** 24 hourly columns that fill the whole strip: solid dots up to each hour's level, a faint grid above it. */
-export function bars(canvas, hours, on) {
+/** One column per hour, filling the strip: solid dots up to each hour's level v (0 to 1), checkered where dim, a faint grid above. */
+export function strip(canvas, hours) {
   const w = canvas.clientWidth, h = canvas.clientHeight, line = getComputedStyle(canvas).getPropertyValue("--line").trim();
-  const ink = getComputedStyle(canvas).getPropertyValue("--ink").trim();
   dots(canvas, 4, 3, (x, y) => {
-    const i = Math.min(23, Math.floor(((x * 4 + 1.5) / w) * 24)), c = hours[i];
-    const up = 1 - (y * 4 + 2) / h;
-    if (!c || up > Math.max(0.1, c.v)) return line;
-    return i === on ? ink : c.dim && (x + y) % 2 ? line : c.c;
+    const c = hours[Math.min(hours.length - 1, Math.floor(((x * 4 + 1.5) / w) * hours.length))];
+    if (1 - (y * 4 + 2) / h > Math.max(0.08, c.v)) return line;
+    return c.dim && (x + y) % 2 ? line : c.dim ? `color-mix(in srgb, ${c.c} 50%, transparent)` : c.c;
   });
 }

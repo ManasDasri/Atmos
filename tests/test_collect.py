@@ -90,3 +90,5 @@ def test_stations_share_a_clock_and_keep_a_slightly_late_pollutant():
     late = collect.build_station(info, {"1": {"pm25": pm25}}, HOUR)
     assert late["t"] == (HOUR - 1) * 3600 and late["h"]["pm25"][2] == 52
     assert collect.build_station(info, {"1": {"pm25": pm25}}, HOUR + 2) is None
+    early = collect.build_station(info, {"1": {"pm25": {**pm25, str(HOUR + 1): 400}}}, HOUR)  # the unfinished hour
+    assert early["c"] == {"pm25": 51}

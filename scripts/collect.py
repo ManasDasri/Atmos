@@ -262,7 +262,8 @@ def forecast(day, cell, pol, hour, lead):
 def build_station(s, hist, hour):
     """hour: the network's newest hour. Every station's day ends there, so values at the same position share a clock hour;
     one that reports later carries its last reading forward. t is when it was really read."""
-    mine = {p: h for p, h in hist.get(str(s["id"]), {}).items() if h and hour - max(map(int, h)) < STALE_H}
+    past = {p: {h: v for h, v in r.items() if int(h) <= hour} for p, r in hist.get(str(s["id"]), {}).items()}
+    mine = {p: h for p, h in past.items() if h and hour - max(map(int, h)) < STALE_H}
     if not mine:
         return None
     own = max(int(h) for p in mine.values() for h in p)
@@ -354,12 +355,15 @@ def main():
         if not (OUT / "grid" / "at.json").exists():
             raise
         print(f"kept the last forecast grid: {e}")  # it reaches five days out
-    newest = max((int(h) for pols in hist.values() for r in pols.values() for h in r), default=0)
+    # The last full hour: the few sensors that report mid-hour must not make everyone else look late.
+    newest = max((int(h) for pols in hist.values() for r in pols.values() for h in r if int(h) < now_h), default=0)
     stations = [st for s in known.values() if (st := build_station(s, hist, newest))]
     if now_h - newest > STALE_H or len(stations) < 100:
         sys.exit(f"only {len(stations)} stations, newest reading {now_h - newest} h old: keeping the last good files")
     update_skill(state, stations, newest)
     check = spot_check(stations)
+    for s in stations:  # what the neighbours say this one should read, so the app can doubt a lone clean sensor
+        s["near"] = naqi({p: spatial(stations, p, s)[0] for p in POLS})[0]
 
     OUT.mkdir(parents=True, exist_ok=True)
     now = {"updated": now_h * 3600, "hour": newest, "kernel": KERNEL, "neighbours": NEIGHBOURS,

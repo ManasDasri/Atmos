@@ -32,7 +32,7 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-
 const TINT = { good: ["#7ff0b8", "#148a68"], satisfactory: ["#cdf06a", "#5f9420"], moderate: ["#ffd046", "#c07a10"], poor: ["#ff9d48", "#b4441a"], verypoor: ["#ff6a58", "#8a1a30"], severe: ["#b04a80", "#2b0b2a"], unknown: ["#c9c7c2", "#77746e"] };
 const DENSITY = [[0, 0.04], [50, 0.16], [100, 0.32], [200, 0.5], [300, 0.68], [400, 0.86], [500, 1]];
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-function density(aqi) {
+export function density(aqi) {
   const i = Math.max(1, DENSITY.findIndex(([x]) => aqi <= x)), [x0, y0] = DENSITY[i - 1], [x1, y1] = DENSITY[i];
   return y0 + ((y1 - y0) * (Math.min(aqi, 500) - x0)) / (x1 - x0);
 }
@@ -52,7 +52,7 @@ export function renderer() {
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
   gl.useProgram(prog);
   const u = Object.fromEntries(["R", "T", "D", "K", "S", "A", "C", "M"].map((k) => [k, gl.getUniformLocation(prog, k)]));
-  return { canvas, draw(px, key, d, { t = 8, steps = 44, turn = [0, 0] } = {}) {
+  return { canvas, draw(px, key, d, { t = 8, steps = 44, turn = [0, 0], dark = document.documentElement.dataset.theme === "dark" } = {}) {
     if (canvas.height !== px) canvas.width = canvas.height = px;
     gl.viewport(0, 0, px, px);
     gl.uniform2f(u.R, px, px);
@@ -60,7 +60,7 @@ export function renderer() {
     gl.uniform1f(u.D, d);
     gl.uniform1f(u.S, steps);
     gl.uniform2f(u.M, ...turn);
-    gl.uniform1f(u.K, document.documentElement.dataset.theme === "dark" ? 1 : 0);
+    gl.uniform1f(u.K, dark ? 1 : 0);
     gl.uniform3fv(u.A, rgb(TINT[key][0]));
     gl.uniform3fv(u.C, rgb(TINT[key][1]));
     gl.clear(gl.COLOR_BUFFER_BIT);

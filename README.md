@@ -2,7 +2,7 @@
 
 Air quality across India, now and next: [atmos.nyxenn.xyz](https://atmos.nyxenn.xyz)
 
-Search any place, area or city in India and Atmos shows the current AQI, the next 48 hours, the next 5 days, PM2.5 and PM10 levels, what to do about it, and the best time to be outside. It installs as an app from the browser (Add to Home Screen).
+Search any place, area or city in India and Atmos shows the current AQI, the next 48 hours, PM2.5 and PM10 levels and what to do about it. Slide your walk, school run or market trip to see the air while you're out, with the cleanest morning, afternoon and evening hour for each. Send someone tomorrow's plan as a picture in English, Hindi or Kannada, or drag a ring to find the nearest decent air. It installs as an app from the browser (Add to Home Screen).
 
 ## How it works
 
@@ -36,7 +36,7 @@ GitHub runs schedules hours late, so `hourly.yml` waits 55 minutes on the `hourl
 ## Layout
 
 ```
-site/                  the app: index.html, app.js, style.css, forecast.js, orb.js (the marble), map.js (the dotted map), service worker
+site/                  the app: index.html, app.js, style.css, forecast.js, yours.js (your hours), tell.js and card.js (the picture you send), far.js (nearest decent air), orb.js (the marble), map.js (the dotted map), service worker
 scripts/collect.py     hourly collector and forecast scoring (stdlib only)
 scripts/places.py      builds site/places/, the static search index
 scripts/india.json     India outline used to keep stations in-country and drawn on the map (Natural Earth, India view, public domain)

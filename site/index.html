@@ -35,6 +35,8 @@
   <symbol id="i-fan" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><circle cx="12" cy="9" r="3.5"/><path d="M9 16h6M9 18.5h6"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-2.9-5.4 2.9 1.1-6-4.5-4.2 6.1-.8z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M21 3 3 10.5l7 3.5 3.5 7z"/><path d="M21 3 10 14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
 </svg>
 
 <div class="col">
@@ -55,13 +57,13 @@
     <nav class="saved" id="saved" aria-label="Saved places"></nav>
     <section id="hero" aria-live="polite"><div class="skeleton"></div></section>
     <section id="hours"><div class="skeleton"></div></section>
-    <section id="days"></section>
-    <section id="plan"></section>
+    <section id="yours"></section>
     <section id="air"></section>
     <section id="nearby"></section>
   </div>
   <div class="mapbox" id="mapcard" data-view="map"><div id="map"></div><div class="legend" id="legend"></div></div>
   <div data-view="india">
+    <section id="far"></section>
     <section id="india"><div class="skeleton"></div></section>
     <section id="skill"></section>
     <footer class="foot">
@@ -72,6 +74,15 @@
   </div>
 </main>
 </div>
+
+<dialog class="sheet" id="tell" aria-label="Tell someone">
+  <div class="bar"><h2>Tell someone</h2><button class="icon close" type="button" aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+  <div class="pills" data-set="who" role="group" aria-label="Who for"></div>
+  <canvas width="1080" height="1350" role="img"></canvas>
+  <div class="pills" data-set="go" role="group" aria-label="Which time suits them"></div>
+  <div class="pills" data-set="lang" role="group" aria-label="Language"></div>
+  <button class="send" type="button">Send</button>
+</dialog>
 
 <nav class="tabs" aria-label="Views">
   <button type="button" data-tab="now" aria-current="page"><svg class="ic"><use href="#i-pin"/></svg>Here</button>

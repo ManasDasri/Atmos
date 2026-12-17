@@ -33,7 +33,7 @@ const DEFAULT = { lat: 12.9716, lon: 77.5946, name: "Bengaluru", admin: "Karnata
 const fmtKm = (d) => (d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(d < 10 ? 1 : 0)} km`);
 const ago = (t) => {
   const m = Math.round((Date.now() / 1000 - t) / 60);
-  return m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 };
 const thisHour = () => Math.floor(Date.now() / 3.6e6);
 /** Where the current hour sits in the published ones. */

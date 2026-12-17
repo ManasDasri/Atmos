@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atmos · Privacy policy</title>
+<meta name="description" content="What Atmos keeps on your phone, what leaves it, and what it never asks for.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<script>document.documentElement.dataset.theme = localStorage.getItem("atmos:theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Mona+Sans:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+.policy p, .policy ul { margin: 12px 0 0; max-width: 60ch; }
+.policy ul { padding-left: 20px; }
+.policy li + li { margin-top: 8px; }
+.policy li::marker { color: var(--muted); }
+.policy .home { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 18px; font-weight: 600; text-decoration: none; }
+.policy section:last-child { border-bottom: 0; padding-bottom: 72px; }
+</style>
+</head>
+<body>
+<main class="col policy">
+  <section>
+    <a class="home" href="./"><img src="icons/icon-192.png" alt="" width="32" height="32">Atmos</a>
+    <h1>Privacy policy</h1>
+    <p>Atmos has no accounts, no ads, no analytics and no cookies. Your exact location stays on your phone.</p>
+    <p class="note">This covers atmos.nyxenn.xyz. Made by Manas Dasari and Anushree Kasturi. Last changed 17 December 2026.</p>
+  </section>
+
+  <section>
+    <h2>What stays on your phone</h2>
+    <ul>
+      <li>The last place you looked at, so Atmos opens there. If that was your own location, this includes the coordinates your phone gave.</li>
+      <li>The places you star, up to eight, kept the same way.</li>
+      <li>Light or dark, and who and which language you last picked in Tell someone.</li>
+      <li>Copies of the app and the data it last downloaded, including files for places you looked up, so it can open without a connection.</li>
+    </ul>
+    <p>The marble sloshes when you tilt the phone. That reading is used on the spot and not kept.</p>
+  </section>
+
+  <section>
+    <h2>What leaves it</h2>
+    <p>Atmos is a set of files, and opening it downloads some of them over HTTPS. There is no Atmos server behind them collecting anything. Two companies see the requests.</p>
+    <h3>GitHub, which hosts the files</h3>
+    <p>GitHub sees your IP address, and <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages">says it logs and stores it</a> for security. It also sees which files you ask for, and two kinds say something about you:</p>
+    <ul>
+      <li><b>The forecast.</b> India is cut into squares up to about 44 km on a side, one file each. Your phone asks for the square that holds the place on screen. If that place is your location, the request shows roughly which part of the country you're in. It never carries your coordinates.</li>
+      <li><b>Search.</b> The list of places is split by first letters. Typing &ldquo;pune&rdquo; asks for the files &ldquo;pu&rdquo; and &ldquo;pun&rdquo;, so the request shows how your search starts, two to five letters of a word.</li>
+    </ul>
+    <h3>Google, which serves the fonts</h3>
+    <p>The two typefaces come from Google Fonts. Google sees your IP address, your browser's description of itself, and that the request came from Atmos. It isn't told which place you're looking at. Google's <a href="https://policies.google.com/privacy">privacy policy</a> covers what it does with that.</p>
+  </section>
+
+  <section>
+    <h2>Your location</h2>
+    <p>Atmos asks for it only when you tap the location button, once per tap, and never in the background. It uses it to find the stations around you and work out the air where you are. That sum is done on your phone.</p>
+    <p>The spot is then remembered as your last place until you pick another. If you'd rather not share it, search for a place instead. Everything works the same.</p>
+  </section>
+
+  <section>
+    <h2>When you tell someone</h2>
+    <p>The picture is drawn on your phone. Send opens your phone's own share menu with the picture, a sentence and a link, and nothing goes anywhere until you choose an app and a person.</p>
+    <p>The link holds the place's name and coordinates. If the place is your own location, the coordinates are rounded to about a kilometre and the name becomes the nearest station, which is still a fair hint about where you are.</p>
+    <p>If your phone can't share pictures, Send opens WhatsApp with the sentence and the link instead, so WhatsApp receives those.</p>
+  </section>
+
+  <section>
+    <h2>Keeping and deleting</h2>
+    <p>Apart from any message you write to us, we hold nothing about you, so there is nothing for us to sell, hand over or delete. What's on your phone stays until you clear it.</p>
+    <p>Tap the star again to forget a saved place. To forget everything, clear the data for atmos.nyxenn.xyz in your browser's settings.</p>
+  </section>
+
+  <section>
+    <h2>Questions</h2>
+    <p>Ask on <a href="https://github.com/ManasDasri/Atmos/issues">GitHub</a>. Issues there are public, so leave out anything private.</p>
+    <p>If what Atmos does changes, this page and its date will too. The <a href="https://github.com/ManasDasri/Atmos">source</a> is public, so you can check.</p>
+  </section>
+</main>
+</body>
+</html>

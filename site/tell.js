@@ -1,8 +1,7 @@
 // "Tell someone": one decision about tomorrow's air, as a picture for WhatsApp.
-import { $, cat, store } from "./aqi.js";
+import { $, cat, ist, store } from "./aqi.js";
 import { drawCard } from "./card.js";
 import { choices, clock, days } from "./day.js";
-import { myHours } from "./yours.js";
 
 const part = (h) => (h < 12 ? 0 : h < 16 ? 1 : h < 20 ? 2 : 3), h12 = (h) => h % 12 || 12;
 const LANGS = {
@@ -40,15 +39,22 @@ async function fonts({ font, file }, text) {
 /** Whether there is a whole tomorrow to talk about. */
 export const canTell = (est) => days(est).some((d) => !d.today);
 
-export function openTell(place, est, hour) {
+/** Where a place lives on the site. Your own spot is rounded to about a kilometre before it goes to anyone. */
+export function link({ lat, lon, name, admin, mine }) {
+  const at = (v) => v.toFixed(mine ? 2 : 4);
+  return `#${at(lat)},${at(lon)},${encodeURIComponent(mine ? admin || "Near me" : name)}`;
+}
+
+/** updated: when the readings came in, in seconds. */
+export function openTell(place, est, updated) {
   const sheet = $("#tell"), tomorrow = days(est).find((d) => !d.today), hs = tomorrow.hours;
-  const asOf = new Date(hour * 3.6e6), made = `${clock(asOf.getHours())}, ${asOf.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`;
+  const asOf = ist(updated * 1000), made = `${clock(asOf.getHours())}, ${asOf.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`;
   let go = null, says = "", turn = 0;
 
   async function draw(open) {
     const mineNow = ++turn, t = LANGS[pick.lang], words = WHO[pick.who][1][pick.lang], boss = pick.who === "boss";
-    const usual = myHours()[pick.who === "run" ? "run" : "walk"] ?? 7;
-    const offers = choices(tomorrow, 1, usual).filter((c) => c.less >= 10 && c.start !== usual);
+    const usual = pick.who === "run" ? 6 : 7;
+    const offers = choices(tomorrow, usual).filter((c) => c.less >= 10 && c.start !== usual);
     if (!offers.some((c) => c.start === go)) go = (offers.find((c) => c.less >= 20) ?? offers[0])?.start ?? null; // the earliest worthwhile one, not always mid-afternoon
     const cleanest = Math.min(...hs.slice(6, 22).map((h) => h.aqi)), worst = hs.slice(7, 21).reduce((a, b) => (b.aqi > a.aqi ? b : a)).t.getHours();
     const mood = cleanest > 300 ? "skip" : hs[usual].aqi > 100 && go != null ? "move" : hs[usual].aqi <= 200 ? "go" : "skip";
@@ -58,7 +64,7 @@ export function openTell(place, est, hour) {
     group("go", !boss && mood === "move" && offers.length > 1 ? offers.map((c) => [c.start, `${c.part} ${clock(c.start)}`]) : [], go, (v) => { go = +v; });
     group("lang", Object.entries(LANGS).map(([k, v]) => [k, v.label]), pick.lang, (v) => { pick.lang = v; });
     await fonts(t, says);
-    const card = { hours: hs.map((h) => ({ aqi: h.aqi, key: cat(h.aqi).key })), marks, says, font: t.font, leading: t.leading, place: place.name, made, date: tomorrow.date.toLocaleDateString(t.date, { weekday: "short", day: "numeric", month: "short" }) };
+    const card = { hours: hs.map((h) => ({ aqi: h.aqi, key: cat(h.aqi).key })), marks, says, font: t.font, leading: t.leading, place: place.mine ? place.admin || place.name : place.name, made, date: tomorrow.date.toLocaleDateString(t.date, { weekday: "short", day: "numeric", month: "short" }) };
     const canvas = sheet.querySelector("canvas"), t0 = performance.now();
     canvas.setAttribute("aria-label", says);
     const frame = (now) => {
@@ -77,7 +83,7 @@ export function openTell(place, est, hour) {
   }
   sheet.querySelector(".send").onclick = async () => {
     const blob = await new Promise((done) => sheet.querySelector("canvas").toBlob(done, "image/jpeg", 0.9)), file = new File([blob], "atmos.jpg", { type: "image/jpeg" });
-    const text = `${says}\nhttps://atmos.nyxenn.xyz/#${place.lat.toFixed(4)},${place.lon.toFixed(4)},${encodeURIComponent(place.name)}`;
+    const text = `${says}\nhttps://atmos.nyxenn.xyz/${link(place)}`;
     if (navigator.canShare?.({ files: [file] })) navigator.share({ files: [file], text }).catch(() => {}); // closed without sending
     else open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener"); // no picture sharing here: the words and a link still get through
   };

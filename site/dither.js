@@ -35,13 +35,3 @@ export function under(canvas, pts, colours) {
     return depth > 0.02 && 0.85 - depth > t ? colours[k > t ? i + 1 : i] : null;
   });
 }
-
-/** One column per hour, filling the strip: solid dots up to each hour's level v (0 to 1), checkered where dim, a faint grid above. */
-export function strip(canvas, hours) {
-  const w = canvas.clientWidth, h = canvas.clientHeight, line = getComputedStyle(canvas).getPropertyValue("--line").trim();
-  dots(canvas, 4, 3, (x, y) => {
-    const c = hours[Math.min(hours.length - 1, Math.floor(((x * 4 + 1.5) / w) * hours.length))];
-    if (1 - (y * 4 + 2) / h > Math.max(0.08, c.v)) return line;
-    return c.dim && (x + y) % 2 ? line : c.dim ? `color-mix(in srgb, ${c.c} 50%, transparent)` : c.c;
-  });
-}

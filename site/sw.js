@@ -1,6 +1,13 @@
-const CACHE = "atmos-v7";
+const CACHE = "atmos-v8";
 
-self.addEventListener("install", () => self.skipWaiting());
+const SHELL = ["./", "style.css", "app.js", "aqi.js", "blend.js", "card.js", "day.js", "dither.js", "far.js", "map.js", "orb.js", "search.js", "tell.js",
+  "india.json", "icons/icon-192.png", "data/now.json", "data/skill.json"];
+
+// The first visit loads before this worker is in charge, so fetch the app again to make it open offline straight away.
+self.addEventListener("install", (e) => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
+});
 self.addEventListener("activate", (e) => e.waitUntil(
   caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
 ));

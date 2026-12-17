@@ -30,6 +30,8 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.char
 export const cat = (aqi) => CATS.find((c) => aqi <= c.max);
 export const key = (aqi) => (aqi == null ? "unknown" : cat(aqi).key);
 export const cls = (aqi) => (aqi == null ? "" : `c-${cat(aqi).key}`);
+/** A time whose local getters read as India's clock, wherever the phone is. */
+export const ist = (ms) => new Date(ms + (330 + new Date(ms).getTimezoneOffset()) * 6e4);
 export const hourLabel = (d) => d.toLocaleTimeString("en-IN", { hour: "numeric", hour12: true }).replace(" ", "").toLowerCase();
 export const colour = (aqi) => getComputedStyle(document.documentElement).getPropertyValue(`--${cat(aqi).key}`).trim();
 export function subIndex(k, c) {

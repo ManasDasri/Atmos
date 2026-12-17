@@ -1,11 +1,12 @@
 // "How far is decent air?": a ring around you, dragged out until it touches somewhere you could breathe.
 import { $, cat, colour, esc, key } from "./aqi.js";
 import { threshold } from "./dither.js";
-import { km } from "./forecast.js";
+import { km } from "./blend.js";
 import { marble } from "./orb.js";
 
 const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 const quip = (d) => (d < 30 ? "An auto could do it. The auto will refuse." : d < 120 ? "A day trip. Pack the parathas." : d < 260 ? "A weekend, if your boss is kind." : "That's not a drive. That's a decision.");
+const FAR = 1200; // km
 let shapes;
 
 export async function renderFar(place, here, stations) {
@@ -14,11 +15,10 @@ export async function renderFar(place, here, stations) {
   const rings = await shapes;
   if (here == null || !box.parentElement.clientWidth) return;
   const goal = here > 100 ? 100 : 50, kx = 111 * Math.cos((place.lat * Math.PI) / 180);
-  // A place counts by the worse of its own reading and what its neighbours say it should be, so one broken sensor can't win.
-  const all = stations.filter((s) => s.c.pm25 != null && s.near != null)
-    .map((s) => ({ s, d: km(place, s), x: (s.lon - place.lon) * kx, y: (place.lat - s.lat) * 111, worst: Math.max(s.aqi, s.near) })).sort((a, b) => a.d - b.d);
-  const first = here <= 50 ? null : all.find((p) => p.worst <= goal);
-  const max = Math.min(1200, Math.max(120, Math.ceil(((first?.d ?? 300) * 1.45) / 10) * 10));
+  const all = stations.filter((s) => s.sure)
+    .map((s) => ({ s, d: km(place, s), x: (s.lon - place.lon) * kx, y: (place.lat - s.lat) * 111 })).sort((a, b) => a.d - b.d);
+  const first = here <= 50 ? null : all.find((p) => p.s.aqi <= goal && p.d <= FAR);
+  const max = Math.min(FAR, Math.max(120, Math.ceil(((first?.d ?? 300) * 1.45) / 10) * 10));
   const compass = (p) => COMPASS[Math.round((Math.atan2(p.x, -p.y) * 4) / Math.PI + 8) % 8];
   const town = (s) => { const c = s.city || s.name; return c.includes(place.name) ? s.name : c; }; // within your own city, name the area
 
@@ -56,17 +56,17 @@ export async function renderFar(place, here, stations) {
     r = Math.max(10, Math.min(max, Math.round(r)));
     if (r === at) return;
     at = r;
-    const best = snap ?? all.filter((p) => p.d <= r).reduce((a, b) => (!a || b.worst < a.worst ? b : a), null), none = !best || best.worst >= here;
+    const best = snap ?? all.filter((p) => p.d <= r).reduce((a, b) => (!a || b.s.aqi < a.s.aqi ? b : a), null), none = !best || best.s.aqi >= here;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     for (const [x, y, d, c, size] of dots) { const s = d <= r ? size : 1.6; g.fillStyle = d <= r ? c : line; g.fillRect(x - s / 2, y - s / 2, s, s); }
-    const [a, b] = none ? [] : [best.s.aqi, best.s.near].sort((m, n) => m - n), X = none ? cx : cx + best.x * px, Y = none ? cy : cy + best.y * px, left = X > W - 110;
+    const X = none ? cx : cx + best.x * px, Y = none ? cy : cy + best.y * px, left = X > W - 110;
     box.querySelector(".dist span").textContent = r;
     const [says, why] = box.querySelector(".where").children;
     says.textContent = snap ? `${town(best.s)}, ${compass(best)} of you.\n${quip(best.d)}` : none ? "Nowhere better inside this ring. Save the petrol." : `Cleanest inside the ring: ${town(best.s)}, ${Math.round(best.d)} km ${compass(best)}.`;
-    why.textContent = none ? "" : `${cat(best.worst).label} there right now, AQI ${a === b ? a : `${a}–${b}`}`;
+    why.textContent = none ? "" : `${cat(best.s.aqi).label} there right now, AQI ${best.s.aqi}`;
     it.hidden = none;
-    if (!none) { it.style.cssText = `left:${X}px;top:${Y}px`; it.src = marble(key(best.worst)); }
+    if (!none) { it.style.cssText = `left:${X}px;top:${Y}px`; it.src = marble(key(best.s.aqi)); }
     svg.innerHTML = `<circle class="ring" cx="${cx}" cy="${cy}" r="${r * px}"/><circle class="grip" cx="${cx + (!none && best.x > 0 ? -1 : 1) * r * px}" cy="${cy}" r="9"/>
       ${none ? "" : `<text x="${X + (left ? -21 : 21)}" y="${Y + 5}" ${left ? 'text-anchor="end"' : ""}>${esc(town(best.s))}</text>`}<text x="${cx}" y="${cy - 24}" text-anchor="middle">You</text>`;
     dial.setAttribute("aria-valuenow", r);

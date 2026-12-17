@@ -27,7 +27,7 @@ CELL = 0.4
 GRID_MAX_AGE_H = 12  # CAMS updates twice a day; 2 x 2,112 cells x 2 calls stays inside Open-Meteo's free daily quota
 NEIGHBOURS = 30
 # How alike two stations' log readings are, by distance: (variance, length km) terms plus station noise.
-# Chosen by hiding each station in turn. site/app.js reads these from now.json.
+# Chosen by hiding each station in turn. site/blend.js reads these from now.json.
 KERNEL = {"terms": [[0.1, 20], [0.25, 300]], "noise": 0.15}
 # How far a station's unusual PM10 tells of its PM2.5, and the other way round, where it only measures one.
 BORROW = {"pm25": 0.7, "pm10": 0.5}
@@ -96,9 +96,15 @@ def hour_of(iso):
     return int(datetime.fromisoformat(iso).timestamp()) // 3600
 
 
-def openaq(path, **query):
-    return get_json(f"https://api.openaq.org/v3/{path}?{urllib.parse.urlencode(query)}",
+def openaq(path, tries=4, **query):
+    return get_json(f"https://api.openaq.org/v3/{path}?{urllib.parse.urlencode(query)}", tries,
                     headers={"X-API-Key": os.environ["OPENAQ_KEY"]})["results"]
+
+
+def split_name(full):
+    """"Sector - 62, Noida - UPPCB" is ("Sector - 62", "Noida"): the board goes, and the last part is the city."""
+    parts = [p.strip() for p in full.rsplit(" - ", 1)[0].removesuffix(", India").split(",")]
+    return ", ".join(parts[:-1]) or parts[0], parts[-1] if len(parts) > 1 else ""
 
 
 def fetch_stations():
@@ -107,7 +113,7 @@ def fetch_stations():
         lat, lon = loc["coordinates"]["latitude"], loc["coordinates"]["longitude"]
         if loc["isMobile"] or not inside(lon, lat):
             continue
-        name, _, city = loc["name"].split(" - ")[0].partition(", ")
+        name, city = split_name(loc["name"])
         out[loc["id"]] = {"id": loc["id"], "name": name, "city": city, "lat": round(lat, 4), "lon": round(lon, 4),
                           "sensors": {s["id"]: s["parameter"]["name"] for s in loc["sensors"]
                                       if s["parameter"]["name"] in POLS}}
@@ -134,16 +140,16 @@ def fetch_latest(stations, hist, now_h):
 
 
 def backfill(stations, hist, now_h):
-    """First run only: the last two weeks, one sensor a second to stay under OpenAQ's 60 requests a minute."""
+    """The last two weeks of stations new to us, one sensor a second to stay under OpenAQ's 60 requests a minute."""
     since = datetime.fromtimestamp((now_h - PAST) * 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for s in stations.values():
         for sensor, pol in s["sensors"].items():
             started = time.monotonic()
             try:
-                for r in openaq(f"sensors/{sensor}/hours", datetime_from=since, limit=PAST + 24):
+                for r in openaq(f"sensors/{sensor}/hours", datetime_from=since, limit=PAST + 24, tries=2):
                     add_reading(hist, s["id"], pol, r["period"]["datetimeTo"]["utc"], r["value"])
             except OSError as e:  # OpenAQ fails on the odd sensor; its history then builds up hour by hour
-                print(f"no history for sensor {sensor}: {e}")
+                print(f"no history for sensor {sensor}: {e}", flush=True)
             time.sleep(max(0, 1.02 - time.monotonic() + started))
 
 
@@ -236,6 +242,12 @@ def mean(v, default=None):
     return sum(v) / len(v) if v else default
 
 
+def stuck(y):
+    """Whether a sensor only repeats itself. y: hourly values, newest first, None where missing."""
+    seen = [v for v in y[:24] if v is not None][:12]
+    return len(seen) >= 8 and len(set(seen)) == 1
+
+
 def habits(y):
     """What a station's last two weeks say. y: PAST hourly ug/m3, newest first, None where missing. Everything in logs."""
     day = last_day(y)
@@ -305,8 +317,8 @@ def build_station(s, hist, now_h, cell):
         if now_h - own > STALE_H:
             continue
         y = [readings.get(str(own - i)) for i in range(PAST)]
-        if None not in y[:12] and len(set(y[:12])) == 1:
-            continue  # a stuck sensor repeats itself
+        if stuck(y):
+            continue
         past = habits(y)
         ahead = [y[0] if h == own else forecast(past, cell, pol, own, h - own) for h in range(now_h, now_h + AHEAD)]
         if None not in ahead:
@@ -409,10 +421,9 @@ def main():
         state = {}  # first run
     known = fetch_stations()
     hist = state.setdefault("hist", {})
-    first_run = not hist
+    had = {i for i, pols in hist.items() if any(pols.values())}
     fetch_latest(known, hist, now_h)
-    if first_run:
-        backfill({i: s for i, s in known.items() if str(i) in hist}, hist, now_h)
+    backfill({i: s for i, s in known.items() if str(i) in hist and str(i) not in had}, hist, now_h)
     state["hist"] = hist = {s: {p: {h: v for h, v in r.items() if int(h) >= now_h - PAST - STALE_H} for p, r in pols.items()}
                             for s, pols in hist.items()}
     try:
@@ -420,9 +431,11 @@ def main():
     except OSError as e:
         if not (OUT / "grid" / "at.json").exists():
             raise
-        print(f"kept the last forecast grid: {e}")  # it reaches five days out
+        print(f"kept the last forecast grid: {e}")  # good for two days
     stations = [st for s in known.values() if (cell := read_cell(s["lat"], s["lon"]))
                 and (st := build_station(s, hist, now_h, cell))]
+    # One station listed twice, under an old and a new id: the fresher one stays.
+    stations = list({(s["lat"], s["lon"]): s for s in sorted(stations, key=lambda s: s["t"])}.values())
     if len(stations) < 100:
         sys.exit(f"only {len(stations)} stations: keeping the last good files")
     update_skill(state, stations, hist)
@@ -433,8 +446,8 @@ def main():
         s["f"] = {p: [round(v) if v >= 10 else round(v, 1) for v in vs] for p, vs in s["f"].items()}
 
     OUT.mkdir(parents=True, exist_ok=True)
-    now = {"hour": now_h, "kernel": KERNEL, "neighbours": NEIGHBOURS, "leads": MODEL["leads"], "spread": MODEL["spread"],
-           "tested": MODEL["tested"], "check": check, "stations": stations}
+    now = {"updated": int(time.time()), "hour": now_h, "kernel": KERNEL, "neighbours": NEIGHBOURS, "check": check,
+           **{k: MODEL[k] for k in ("leads", "spread", "tested")}, "stations": stations}
     for name, body in (("now", now), ("skill", summarize(state["days"])), ("state", state)):
         (OUT / f"{name}.json").write_text(json.dumps(body, separators=(",", ":"), ensure_ascii=False))
     print(f"{len(stations)} of {len(known)} stations fresh, check {check}")

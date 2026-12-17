@@ -1,5 +1,5 @@
-import { $, cat, CATS, cls, colour, esc, hourLabel, index, ist, key, naqi, NAQI, scrub, store, subIndex, tick } from "./aqi.js";
-import { choices, clock, days } from "./day.js";
+import { $, cat, CATS, clock, cls, colour, dateTime, esc, hourLabel, index, ist, key, naqi, NAQI, scrub, store, subIndex, tick, weekday } from "./aqi.js";
+import { choices, days } from "./day.js";
 import { drip, under } from "./dither.js";
 import { renderFar } from "./far.js";
 import { blend, km } from "./blend.js";
@@ -62,11 +62,11 @@ function nearby(p) {
 }
 
 /** The one answer to "what is the air like here", for now and every hour after: headline, saved chips and chart all come from this. */
-function nowcast(p) {
+function nowcast(p, only) {
   const near = nearby(p), first = near[0];
   if (!first) return { near, aqi: null, conc: {}, f: {}, d: Infinity };
-  const measured = first.d <= MEASURED_KM && first.sure;
-  const f = measured ? first.f : Object.fromEntries(Object.keys(POLLS).map((k) => [k, blend(near, k, data)]));
+  const measured = first.d <= MEASURED_KM;
+  const f = measured ? first.f : Object.fromEntries(Object.keys(POLLS).map((k) => [k, blend(near, k, data, only)]));
   const conc = hourOf(f, offset());
   return { near, measured, f, conc, aqi: naqi(conc), d: first.d };
 }
@@ -85,10 +85,9 @@ function estimate(p, cell) {
     const [lo, hi] = e ? [Math.round(aqi * Math.exp(-e)), Math.min(500, Math.round(aqi * Math.exp(e)))] : [];
     return { t: ist(hour * 3.6e6), lead: n, conc, aqi, gas, sky, lo, hi };
   });
-  const alone = !closest.sure && d <= MEASURED_KM;
-  const odd = !now.measured && !alone && d <= 10 && cat(closest.aqi) !== cat(now.aqi) && Math.abs(Math.log(closest.aqi / now.aqi)) > 0.3;
-  const source = (now.measured ? `From the sensor at ${esc(closest.name)}, ${fmtKm(d)} away. It ${lastRead(closest)}; this brings it up to the current hour.`
-    : alone ? `The sensor at ${esc(closest.name)} ${lastRead(closest)}, far below everything around it, so this leans on its neighbours too.`
+  const odd = !now.measured && d <= 10 && cat(closest.aqi) !== cat(now.aqi) && Math.abs(Math.log(closest.aqi / now.aqi)) > 0.3;
+  const source = (now.measured && closest.odd ? `The sensor at ${esc(closest.name)} ${lastRead(closest)}, far below everything around it, so this leans on its neighbours too.`
+    : now.measured ? `From the sensor at ${esc(closest.name)}, ${fmtKm(d)} away. It ${lastRead(closest)}; this brings it up to the current hour.`
     : d > 40 ? `No sensor near you: the closest is ${esc(closest.name)}, ${fmtKm(d)} away, so treat this as a rough guide.`
     : `Worked out for this spot and this hour from the stations around it. The nearest is ${esc(closest.name)}, ${fmtKm(d)} away.`)
     + (odd ? ` It's at about ${closest.aqi}, well ${closest.aqi > now.aqi ? "above" : "below"} the others around, so the air may change street to street.` : "")
@@ -98,7 +97,7 @@ function estimate(p, cell) {
 
 const svgIcon = (id) => `<svg class="ic"><use href="#i-${id}"/></svg>`;
 
-const timeNow = () => ist(Date.now()).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
+const timeNow = () => dateTime(ist(Date.now()));
 
 function renderHero(p, est) {
   const c = est.aqi == null ? null : cat(est.aqi);
@@ -139,7 +138,7 @@ function smooth(pts) {
 }
 
 const atTime = (h) => (h.lead ? `at ${when(h)}` : "now");
-const when = (h) => `${hourLabel(h.t)} ${h.t.toLocaleDateString("en-IN", { weekday: "short" })}`;
+const when = (h) => `${hourLabel(h.t)} ${weekday(h.t)}`;
 
 function weatherLine(peak) {
   const w = peak.sky;
@@ -175,7 +174,7 @@ function renderHours(est) {
   const lines = CATS.slice(0, 5).filter((c) => c.max > lo && c.max < hi);
   chart.querySelector("svg").innerHTML = `${lines.map((c) => `<line x1="0" x2="${W}" y1="${y(c.max)}" y2="${y(c.max)}"/>`).join("")}${band}<path class="line" d="${smooth(pts)}"/>`;
   chart.querySelector(".marks").innerHTML = lines.map((c) => `<span class="lvl" style="top:${y(c.max)}px">${c.max}</span>`).join("")
-    + hrs.map((h, i) => (i && h.t.getHours() % (W < 520 ? 12 : 6) === 0 && x(i) > 62 && x(i) < W - 18 ? `<span class="tick${h.t.getHours() ? "" : " day"}" style="left:${x(i)}px">${h.t.getHours() ? hourLabel(h.t) : h.t.toLocaleDateString("en-IN", { weekday: "short" })}</span>` : "")).join("")
+    + hrs.map((h, i) => (i && h.t.getHours() % (W < 520 ? 12 : 6) === 0 && x(i) > 62 && x(i) < W - 18 ? `<span class="tick${h.t.getHours() ? "" : " day"}" style="left:${x(i)}px">${h.t.getHours() ? hourLabel(h.t) : weekday(h.t)}</span>` : "")).join("")
     + `<span class="tick day" style="left:${x(0)}px">Now</span>`;
   under(chart.querySelector("canvas"), pts, hrs.map((h) => colour(h.aqi)));
 
@@ -252,7 +251,7 @@ function renderIndia() {
   if (!data.stations.length) return;
   const by = new Map();
   for (const s of data.stations) {
-    if (!s.city || !s.sure) continue;
+    if (!s.city || s.odd) continue;
     if (!by.has(s.city)) by.set(s.city, []);
     by.get(s.city).push(s);
   }
@@ -262,7 +261,7 @@ function renderIndia() {
     return { name: city.replace(/^\((.*)\)$/, "$1"), city: "", aqi, lat: c.lat, lon: c.lon, n: ss.length };
   }).sort((a, b) => b.aqi - a.aqi);
   // The number you'd get by opening the city. Only worked out for the few that could make the list.
-  const top = (arr) => arr.slice(0, 12).map((c) => ({ ...c, aqi: nowcast(c).aqi })).sort((a, b) => (b.aqi - a.aqi) * Math.sign(arr[0].aqi - arr.at(-1).aqi)).slice(0, 6);
+  const top = (arr) => arr.slice(0, 12).map((c) => ({ ...c, aqi: nowcast(c, offset()).aqi })).sort((a, b) => (b.aqi - a.aqi) * Math.sign(arr[0].aqi - arr.at(-1).aqi)).slice(0, 6);
   const list = (arr) => `<ul class="list">${arr.map((c) => stationRow(c, `${c.n} station${c.n > 1 ? "s" : ""}`)).join("")}</ul>`;
   $("#india").innerHTML = `<h2>India right now</h2><p class="note">${data.stations.length} stations, updated ${ago(data.updated)}.</p>
     <div class="india-cols"><div><h3>Most polluted</h3>${list(top(cities))}</div><div><h3>Cleanest</h3>${list(top(cities.reverse()))}</div></div>`;
@@ -292,18 +291,25 @@ function initMap() {
       setView("now");
     },
   });
+  map.setStations(data.stations, colour);
+  if (place) map.setPlace(place);
   $("#legend").innerHTML = CATS.map((c, i) => `<span class="c-${c.key}">${i === 5 ? "400+" : c.max}</span>`).join("");
 }
 
-async function setPlace(p) {
+/** The regional forecast for the square a place is in, or null. */
+function cellFor(p) {
+  const grid = (v) => (Math.round(v / CELL) * CELL).toFixed(1);
+  return getJSON(`data/grid/${grid(p.lat)}_${grid(p.lon)}.json`).catch(() => null);
+}
+
+async function setPlace(p, loading = cellFor(p)) {
   p.mine ||= p.name === "Your location"; // saved by a version that didn't mark it
   place = p;
   renderSaved();
   store("atmos:place", JSON.stringify(p));
   history.replaceState(null, "", p.mine ? "./" : link(p)); // your own spot stays out of the address bar
-  map.setPlace(p);
-  const grid = (v) => (Math.round(v / CELL) * CELL).toFixed(1);
-  const cell = await getJSON(`data/grid/${grid(p.lat)}_${grid(p.lon)}.json?t=${data.updated}`).catch(() => null);
+  map?.setPlace(p);
+  const cell = await loading;
   if (place !== p) return;
   if (!cell) toast("Couldn't load the forecast for this spot. Showing the latest readings.");
   renderPlace(p, estimate(p, cell));
@@ -336,7 +342,7 @@ function toggleSaved(p) {
 function renderSaved() {
   const list = savedPlaces();
   $("#saved").innerHTML = list.length === 1 && place && same(list[0], place) ? "" : list.map((p, i) => {
-    const { aqi } = nowcast(p);
+    const { aqi } = nowcast(p, offset());
     return `<button class="chip ${place && same(place, p) ? "on" : ""}" type="button" data-i="${i}"><span class="sq num ${cls(aqi)}">${aqi ?? "--"}</span>${esc(p.name)}</button>`;
   }).join("");
 }
@@ -348,6 +354,7 @@ function syncThemeColor() {
 }
 
 function setView(v) {
+  if (v === "map" && !map) initMap(); // before it shows, so it opens on the place instead of flying there
   document.body.dataset.view = v;
   for (const b of document.querySelectorAll(".tabs button")) b.toggleAttribute("aria-current", b.dataset.tab === v);
   document.querySelector(".tabs [aria-current]")?.setAttribute("aria-current", "page");
@@ -358,7 +365,7 @@ function setView(v) {
 
 function showIndia() {
   renderIndia();
-  if (place) renderFar(place, nowcast(place).aqi, data.stations);
+  if (place) renderFar(place, nowcast(place, offset()).aqi, data.stations);
 }
 
 function wireUI() {
@@ -442,18 +449,13 @@ function initialPlace() {
 
 async function refresh() {
   try {
-    data = await getJSON(`data/now.json?t=${Math.floor(Date.now() / 6e5)}`);
+    data = await getJSON("data/now.json");
   } catch {
     toast("Station data is unavailable right now.");
   }
   if (thisHour() - data.hour >= (data.stations[0]?.f.pm25.length ?? 0)) data.stations = []; // the forecast has run out: say so, don't stretch it
   for (const s of data.stations) s.aqi = naqi(hourOf(s.f, offset()));
-  // A sensor far cleaner than everything around it may be right, or broken: where that happens its neighbours get a say.
-  for (const s of data.stations) s.sure = s.near == null || s.near <= 2 * s.aqi + 20;
-  for (const s of data.stations.filter((s) => !s.sure)) s.lean = nowcast(s).aqi;
-  for (const s of data.stations) s.aqi = s.lean ?? s.aqi;
-  map.setStations(data.stations, colour);
-  renderSaved();
+  map?.setStations(data.stations, colour);
 }
 
 let width = innerWidth;
@@ -462,13 +464,14 @@ addEventListener("resize", () => { // phones also fire this when the address bar
   width = innerWidth;
   if (shown) renderPlace(...shown);
 });
-initMap();
+document.fonts.load('40px "Instrument Serif"'); // or the big number shows in another typeface first
 wireUI();
 syncThemeColor();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+const first = initialPlace(), cell = cellFor(first); // asked for alongside the readings, not after them
 await refresh();
-setPlace(initialPlace());
+setPlace(first, cell);
 renderSkill();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js"); // last: it fetches every file again, which would hold up the first number
 let checked = Date.now();
 async function update() {
   const time = $(".clock time");

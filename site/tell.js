@@ -1,7 +1,7 @@
 // "Tell someone": one decision about tomorrow's air, as a picture for WhatsApp.
-import { $, cat, ist, store } from "./aqi.js";
+import { $, cat, clock, ist, store } from "./aqi.js";
 import { drawCard } from "./card.js";
-import { choices, clock, days } from "./day.js";
+import { choices, days } from "./day.js";
 
 const part = (h) => (h < 12 ? 0 : h < 16 ? 1 : h < 20 ? 2 : 3), h12 = (h) => h % 12 || 12;
 const LANGS = {
@@ -33,7 +33,7 @@ if (!WHO[pick.who] || !LANGS[pick.lang]) pick = { who: "ma", lang: "en" };
 
 async function fonts({ font, file }, text) {
   if (file && ![...document.fonts].some((f) => f.family.includes(file[0]))) document.fonts.add(new FontFace(file[0], `url(${new URL(`fonts/${file[1]}.woff2`, import.meta.url)})`));
-  await Promise.all([document.fonts.load(`90px ${font}`, text), document.fonts.load('600 34px "Mona Sans"'), document.fonts.load('400 34px "Mona Sans"')]).catch(() => {});
+  await Promise.all([document.fonts.load(`90px ${font}`, text), document.fonts.load('600 34px "Atmos Sans"'), document.fonts.load('400 34px "Atmos Sans"')]).catch(() => {});
 }
 
 /** Whether there is a whole tomorrow to talk about. */

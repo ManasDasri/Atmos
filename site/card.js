@@ -1,11 +1,11 @@
 // The picture people forward: tomorrow's air as a planet, with the day's hours rising off it like a corona.
 import { threshold } from "./dither.js";
-import { density, renderer } from "./orb.js";
+import { density, picture } from "./orb.js";
 
 const W = 1080, H = 1350, M = 72;
 const FROM = 5, HOURS = 18; // the corona runs 5am to 11pm
 const CX = W / 2, CY = 1300, PLANET = 292, RAY = 326, REACH = 200, ARC = (126 * Math.PI) / 180;
-const SANS = '"Mona Sans", system-ui, sans-serif';
+const SANS = '"Atmos Sans", system-ui, sans-serif';
 const BG = "#0c0c0d", INK = "#f0efec", SOFT = "#95938f";
 const HUE = { good: "#7fd6a0", satisfactory: "#c3de76", moderate: "#f5cf5a", poor: "#f6a55b", verypoor: "#ee6f5f", severe: "#b34a74" };
 const angle = (column) => -Math.PI / 2 - ARC / 2 + ((column + 0.5) * ARC) / (HOURS * 3);
@@ -67,12 +67,11 @@ export function drawCard(canvas, { hours, marks, says, font, leading, place, dat
   }
   g.restore();
 
-  orb ??= renderer();
+  if (drawn !== lead.key + thick) orb = picture(720, lead.key, thick, { steps: 60, t: 11, dark: true });
+  drawn = lead.key + thick;
   if (orb) {
-    if (drawn !== lead.key + thick) orb.draw(720, lead.key, thick, { steps: 60, t: 11, dark: true });
-    drawn = lead.key + thick;
     const full = PLANET * 2 * 1.06;
-    g.drawImage(orb.canvas, CX - full / 2, CY - full / 2, full, full);
+    g.drawImage(orb, CX - full / 2, CY - full / 2, full, full);
   }
 
   for (const { hour, label } of marks) {

@@ -1,7 +1,7 @@
 const CACHE = "atmos-v8";
 
 const SHELL = ["./", "style.css", "app.js", "aqi.js", "blend.js", "card.js", "day.js", "dither.js", "far.js", "map.js", "orb.js", "search.js", "tell.js",
-  "india.json", "icons/icon-192.png", "data/now.json", "data/skill.json"];
+  "fonts/sans.woff2", "fonts/serif.woff2", "india.json", "icons/mark.webp", "data/now.json", "data/skill.json"];
 
 // The first visit loads before this worker is in charge, so fetch the app again to make it open offline straight away.
 self.addEventListener("install", (e) => {
@@ -12,7 +12,7 @@ self.addEventListener("activate", (e) => e.waitUntil(
   caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
 ));
 
-// Network first, last good copy when offline. The ?t= on data files is dropped so each keeps one copy, not one per hour.
+// Network first, last good copy when offline. Keys drop any ?query, so each file keeps one copy.
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;

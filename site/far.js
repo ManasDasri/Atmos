@@ -15,12 +15,12 @@ export async function renderFar(place, here, stations) {
   const rings = await shapes;
   if (here == null || !box.parentElement.clientWidth) return;
   const goal = here > 100 ? 100 : 50, kx = 111 * Math.cos((place.lat * Math.PI) / 180);
-  const all = stations.filter((s) => s.sure)
+  const all = stations.filter((s) => !s.odd)
     .map((s) => ({ s, d: km(place, s), x: (s.lon - place.lon) * kx, y: (place.lat - s.lat) * 111 })).sort((a, b) => a.d - b.d);
   const first = here <= 50 ? null : all.find((p) => p.s.aqi <= goal && p.d <= FAR);
   const max = Math.min(FAR, Math.max(120, Math.ceil(((first?.d ?? 300) * 1.45) / 10) * 10));
   const compass = (p) => COMPASS[Math.round((Math.atan2(p.x, -p.y) * 4) / Math.PI + 8) % 8];
-  const town = (s) => { const c = s.city || s.name; return c.includes(place.name) ? s.name : c; }; // within your own city, name the area
+  const town = (s) => { const c = s.city || s.name; return c.includes(place.name) || all.some((p) => p.d < 10 && p.s.city === c) ? s.name : c; }; // within your own city, name the area
 
   box.innerHTML = `<h2>${here > 100 ? "How far is decent air?" : here > 50 ? "How far is good air?" : "You're standing in it."}</h2>
     <p class="note">${esc(place.name)} is at <b>${here}</b>. ${here > 100 ? "Decent means Satisfactory or better: an AQI of 100 or less." : here > 50 ? "That's decent already, so this looks for Good: 50 or less." : ""}</p>
@@ -31,16 +31,20 @@ export async function renderFar(place, here, stations) {
   const canvas = dial.querySelector("canvas"), dpr = Math.min(2, devicePixelRatio), g = canvas.getContext("2d"), it = dial.querySelector(".it"), svg = dial.querySelector("svg");
   canvas.width = W * dpr;
   canvas.height = H * dpr;
-  const land = new Path2D();
+  // The land painted once and read back: asking isPointInPath for every dot freezes a slow phone for half a second.
+  const land = Object.assign(document.createElement("canvas"), { width: W, height: H }).getContext("2d", { willReadFrequently: true });
   for (const ring of rings) { ring.forEach(([lo, la], i) => land[i ? "lineTo" : "moveTo"](cx + (lo - place.lon) * kx * px, cy - (la - place.lat) * 111 * px)); land.closePath(); }
+  land.fill();
+  const solid = land.getImageData(0, 0, W, H).data;
   const close = all.filter((p) => p.d < max + 300), dots = []; // worked out once; dragging only recolours
   for (let j = 0; j * 5 < H; j++) for (let i = 0; i * 5 < W; i++) {
     const x = i * 5 + 2.5, y = j * 5 + 2.5, r = Math.hypot(x - cx, y - cy);
-    if (r > R || (rings.length && !g.isPointInPath(land, x, y))) continue;
+    if (r > R || (rings.length && solid[(Math.floor(y) * W + Math.floor(x)) * 4 + 3] < 128)) continue;
     let sum = 0, w = 0, near = Infinity;
     for (const p of close) {
-      const d = Math.hypot((x - cx) / px - p.x, (y - cy) / px - p.y);
-      if (d >= 300) continue;
+      const dd = ((x - cx) / px - p.x) ** 2 + ((y - cy) / px - p.y) ** 2; // about two million of these: no hypot, and a root only when near enough
+      if (dd >= 90000) continue;
+      const d = Math.sqrt(dd);
       const q = ((300 - d) / (d + 8)) ** 2;
       sum += q * p.s.aqi;
       w += q;
@@ -68,7 +72,7 @@ export async function renderFar(place, here, stations) {
     it.hidden = none;
     if (!none) { it.style.cssText = `left:${X}px;top:${Y}px`; it.src = marble(key(best.s.aqi)); }
     svg.innerHTML = `<circle class="ring" cx="${cx}" cy="${cy}" r="${r * px}"/><circle class="grip" cx="${cx + (!none && best.x > 0 ? -1 : 1) * r * px}" cy="${cy}" r="9"/>
-      ${none ? "" : `<text x="${X + (left ? -21 : 21)}" y="${Y + 5}" ${left ? 'text-anchor="end"' : ""}>${esc(town(best.s))}</text>`}<text x="${cx}" y="${cy - 24}" text-anchor="middle">You</text>`;
+      ${none ? "" : `<text x="${X + (left ? -21 : 21)}" y="${Y + 5}" ${left ? 'text-anchor="end"' : ""}>${esc(town(best.s))}</text>`}<text x="${cx}" y="${cy + (!none && best.y < 0 ? 34 : -24)}" text-anchor="middle">You</text>`;
     dial.setAttribute("aria-valuenow", r);
     dial.setAttribute("aria-valuetext", `${r} km. ${says.textContent}`);
     box.querySelector("button").hidden = !!snap || !first;

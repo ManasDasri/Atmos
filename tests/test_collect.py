@@ -68,6 +68,13 @@ def test_a_late_station_is_brought_up_to_the_hour_not_passed_off_as_now():
     assert late["f"]["pm10"][0] == late["c"]["pm10"] == series(120)[str(HOUR)]
 
 
+def test_a_sensor_far_cleaner_than_its_neighbours_is_marked_and_pulled_towards_them():
+    stations = [station(1, 28.1, 75.4, 5, 10), *(station(i + 2, 28.1 + i / 50, 75.45, 200, 300) for i in range(5))]
+    collect.doubt_lone_clean(stations)
+    assert [s.get("odd", False) for s in stations] == [True] + [False] * 5
+    assert 5 < stations[0]["f"]["pm25"][0] < 200 and stations[1]["f"]["pm25"][0] == 200
+
+
 def test_stuck_and_silent_stations_are_dropped():
     stuck = {h: 50 for h in series(80) if int(h) % 5}  # with hours missing
     assert collect.build_station(INFO, {"7": {"pm25": stuck}}, HOUR, CELL) is None

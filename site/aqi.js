@@ -32,8 +32,14 @@ export const key = (aqi) => (aqi == null ? "unknown" : cat(aqi).key);
 export const cls = (aqi) => (aqi == null ? "" : `c-${cat(aqi).key}`);
 /** A time whose local getters read as India's clock, wherever the phone is. */
 export const ist = (ms) => new Date(ms + (330 + new Date(ms).getTimezoneOffset()) * 6e4);
-export const hourLabel = (d) => d.toLocaleTimeString("en-IN", { hour: "numeric", hour12: true }).replace(" ", "").toLowerCase();
-export const colour = (aqi) => getComputedStyle(document.documentElement).getPropertyValue(`--${cat(aqi).key}`).trim();
+export const clock = (h) => `${h % 12 || 12}${h % 24 < 12 ? "am" : "pm"}`;
+export const hourLabel = (d) => clock(d.getHours());
+const [WEEK, YEAR] = ["Sun Mon Tue Wed Thu Fri Sat", "Jan Feb Mar Apr May Jun Jul Aug Sept Oct Nov Dec"].map((s) => s.split(" "));
+// By hand: building a toLocaleString formatter takes a slow phone longer than drawing the chart.
+export const weekday = (d) => WEEK[d.getDay()];
+export const dateTime = (d) => `${weekday(d)}, ${d.getDate()} ${YEAR[d.getMonth()]}, ${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "am" : "pm"}`;
+const seen = {};
+export const colour = (aqi) => seen[document.documentElement.dataset.theme + cat(aqi).key] ??= getComputedStyle(document.documentElement).getPropertyValue(`--${cat(aqi).key}`).trim();
 export function subIndex(k, c) {
   for (let i = 1; i < k.length; i++) {
     const [x0, y0] = k[i - 1], [x1, y1] = k[i];

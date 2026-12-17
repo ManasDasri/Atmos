@@ -15,10 +15,22 @@
 <meta property="og:description" content="Air quality across India, now and next.">
 <meta property="og:image" content="https://atmos.nyxenn.xyz/icons/icon-512.png">
 <script>document.documentElement.dataset.theme = localStorage.getItem("atmos:theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Mona+Sans:wght@400..700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="preload" href="fonts/serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/sans.woff2" as="font" type="font/woff2" crossorigin>
+<!-- Everything the first screen needs, asked for at once. Without this each file waits for the one that imports it. -->
+<link rel="modulepreload" href="app.js">
+<link rel="modulepreload" href="aqi.js">
+<link rel="modulepreload" href="day.js">
+<link rel="modulepreload" href="dither.js">
+<link rel="modulepreload" href="far.js">
+<link rel="modulepreload" href="blend.js">
+<link rel="modulepreload" href="map.js">
+<link rel="modulepreload" href="search.js">
+<link rel="modulepreload" href="orb.js">
+<link rel="modulepreload" href="tell.js">
+<link rel="modulepreload" href="card.js">
+<link rel="preload" href="data/now.json" as="fetch" crossorigin>
 </head>
 <body data-view="now">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -42,7 +54,7 @@
 <div class="col">
 <header>
   <canvas id="drip" aria-hidden="true"></canvas>
-  <a class="brand" href="./" aria-label="Atmos home"><img src="icons/icon-192.png" alt="" width="42" height="42"></a>
+  <a class="brand" href="./" aria-label="Atmos home"><img src="icons/mark.webp" alt="" width="42" height="42"></a>
   <form class="search" id="search" role="search" autocomplete="off">
     <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
     <input id="q" type="search" placeholder="Search a place" aria-label="Search places in India" enterkeyhint="search">

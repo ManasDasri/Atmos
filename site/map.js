@@ -25,8 +25,9 @@ function surface(stations) {
   for (const s of stations) {
     const kx = 111 * cos((s.lat * PI) / 180), r = REACH / kx / STEP, ci = (s.lon - BOX.x0) / STEP, cj = (my(s.lat) - BOX.y0) / STEP;
     for (let j = max(0, floor(cj - r)); j <= min(GH - 1, cj + r); j++) for (let i = max(0, floor(ci - r)); i <= min(GW - 1, ci + r); i++) {
-      const d = hypot((i - ci) * STEP * kx, (lats[j] - s.lat) * 111), n = j * GW + i;
-      if (d >= REACH) continue;
+      const dd = ((i - ci) * STEP * kx) ** 2 + ((lats[j] - s.lat) * 111) ** 2, n = j * GW + i; // no hypot: it is several times slower
+      if (dd >= REACH * REACH) continue;
+      const d = Math.sqrt(dd);
       const w = ((REACH - d) / (d + 8)) ** 2;
       sum[n] += w * s.aqi;
       weight[n] += w;

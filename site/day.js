@@ -3,7 +3,6 @@ import { ist } from "./aqi.js";
 
 // Starts people would really call morning and evening: wider windows all drift towards mid-afternoon, when air is cleanest.
 const PARTS = [["Morning", 5, 9], ["Afternoon", 12, 16], ["Evening", 18, 21]];
-export const clock = (h) => `${h % 12 || 12}${h % 24 < 12 ? "am" : "pm"}`;
 
 /** [{date, today, hours}], hours being forecast entries by clock hour. Today is left out once the evening starts; later days must be whole. */
 export function days(est) {

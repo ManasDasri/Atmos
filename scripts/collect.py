@@ -103,7 +103,7 @@ def openaq(path, tries=4, **query):
 
 def split_name(full):
     """"Sector - 62, Noida - UPPCB" is ("Sector - 62", "Noida"): the board goes, and the last part is the city."""
-    parts = [p.strip() for p in full.rsplit(" - ", 1)[0].removesuffix(", India").split(",")]
+    parts = [p.strip() for p in full.replace("_", " ").rsplit(" - ", 1)[0].removesuffix(", India").split(",")]
     return ", ".join(parts[:-1]) or parts[0], parts[-1] if len(parts) > 1 else ""
 
 
@@ -364,6 +364,18 @@ def spot_check(stations, sample=150):
                      round(sorted(x[2] for x in r)[int(len(r) * 2 / 3)], 3)] for b, r in rows.items() if len(r) >= 20}
 
 
+def doubt_lone_clean(stations):
+    """A sensor far cleaner than everything around it may be right, or broken: mark it "odd" and give its neighbours a say."""
+    leaned = []
+    for s in stations:
+        others = naqi({p: math.exp(blend(stations, p, s)[0]) for p in POLS})[0]
+        if others > 2 * naqi({p: s["f"][p][0] for p in POLS})[0] + 20:
+            here = {"lat": s["lat"], "lon": s["lon"]}  # not the station itself, so its own reading still counts
+            leaned.append((s, {p: [math.exp(v) for v in blend(stations, p, here)] for p in POLS}))
+    for s, f in leaned:
+        s.update(f=f, odd=True)
+
+
 def update_skill(state, stations, hist):
     """pending: {station:hour: [[lead, Atmos, CAMS, same as now]]}, each scored once that hour's reading is in."""
     pending, days = state.setdefault("pending", {}), state.setdefault("days", {})
@@ -441,8 +453,8 @@ def main():
     update_skill(state, stations, hist)
     check = spot_check(stations)
     fill_missing(stations)
-    for s in stations:  # what the neighbours say this one should read, so the app can doubt a lone clean sensor
-        s["near"] = naqi({p: math.exp(blend(stations, p, s)[0]) for p in POLS})[0]
+    doubt_lone_clean(stations)
+    for s in stations:
         s["f"] = {p: [round(v) if v >= 10 else round(v, 1) for v in vs] for p, vs in s["f"].items()}
 
     OUT.mkdir(parents=True, exist_ok=True)

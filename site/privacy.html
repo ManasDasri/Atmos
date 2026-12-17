@@ -8,9 +8,6 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <script>document.documentElement.dataset.theme = localStorage.getItem("atmos:theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Mona+Sans:wght@400..700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <style>
 .policy p, .policy ul { margin: 12px 0 0; max-width: 60ch; }
@@ -24,7 +21,7 @@
 <body>
 <main class="col policy">
   <section>
-    <a class="home" href="./"><img src="icons/icon-192.png" alt="" width="32" height="32">Atmos</a>
+    <a class="home" href="./"><img src="icons/mark.webp" alt="" width="32" height="32">Atmos</a>
     <h1>Privacy policy</h1>
     <p>Atmos has no accounts, no ads, no analytics and no cookies. Your exact location stays on your phone.</p>
     <p class="note">This covers atmos.nyxenn.xyz. Made by Manas Dasari and Anushree Kasturi. Last changed 17 December 2026.</p>
@@ -43,15 +40,13 @@
 
   <section>
     <h2>What leaves it</h2>
-    <p>Atmos is a set of files, and opening it downloads some of them over HTTPS. There is no Atmos server behind them collecting anything. Two companies see the requests.</p>
+    <p>Atmos is a set of files, and opening it downloads some of them over HTTPS. There is no Atmos server behind them collecting anything. One company sees the requests.</p>
     <h3>GitHub, which hosts the files</h3>
     <p>GitHub sees your IP address, and <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages">says it logs and stores it</a> for security. It also sees which files you ask for, and two kinds say something about you:</p>
     <ul>
       <li><b>The forecast.</b> India is cut into squares up to about 44 km on a side, one file each. Your phone asks for the square that holds the place on screen. If that place is your location, the request shows roughly which part of the country you're in. It never carries your coordinates.</li>
       <li><b>Search.</b> The list of places is split by first letters. Typing &ldquo;pune&rdquo; asks for the files &ldquo;pu&rdquo; and &ldquo;pun&rdquo;, so the request shows how your search starts, two to five letters of a word.</li>
     </ul>
-    <h3>Google, which serves the fonts</h3>
-    <p>The two typefaces come from Google Fonts. Google sees your IP address, your browser's description of itself, and that the request came from Atmos. It isn't told which place you're looking at. Google's <a href="https://policies.google.com/privacy">privacy policy</a> covers what it does with that.</p>
   </section>
 
   <section>

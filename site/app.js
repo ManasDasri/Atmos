@@ -296,6 +296,7 @@ function initMap() {
 }
 
 async function setPlace(p) {
+  p.mine ||= p.name === "Your location"; // saved by a version that didn't mark it
   place = p;
   renderSaved();
   store("atmos:place", JSON.stringify(p));

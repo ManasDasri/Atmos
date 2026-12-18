@@ -4,22 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Atmos · Air quality across India, now and next</title>
-<meta name="description" content="Live AQI from 600+ stations across India and a 5-day forecast corrected against those stations, for any street you search.">
+<meta name="description" content="Live AQI from more than 500 stations across India and a forecast checked against them, for any place you search.">
 <meta name="theme-color" content="#ffffff">
 <meta name="color-scheme" content="light dark">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta property="og:title" content="Atmos">
 <meta property="og:description" content="Air quality across India, now and next.">
 <meta property="og:image" content="https://atmos.nyxenn.xyz/icons/icon-512.png">
 <script>document.documentElement.dataset.theme = localStorage.getItem("atmos:theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Mona+Sans:wght@400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <link rel="stylesheet" href="style.css">
+<link rel="preload" href="fonts/serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/sans.woff2" as="font" type="font/woff2" crossorigin>
+<!-- Everything the first screen needs, asked for at once. Without this each file waits for the one that imports it. -->
+<link rel="modulepreload" href="app.js">
+<link rel="modulepreload" href="aqi.js">
+<link rel="modulepreload" href="day.js">
+<link rel="modulepreload" href="dither.js">
+<link rel="modulepreload" href="far.js">
+<link rel="modulepreload" href="blend.js">
+<link rel="modulepreload" href="map.js">
+<link rel="modulepreload" href="search.js">
+<link rel="modulepreload" href="orb.js">
+<link rel="modulepreload" href="tell.js">
+<link rel="modulepreload" href="card.js">
+<link rel="preload" href="data/now.json" as="fetch" crossorigin>
 </head>
 <body data-view="now">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -36,12 +47,14 @@
   <symbol id="i-fan" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><circle cx="12" cy="9" r="3.5"/><path d="M9 16h6M9 18.5h6"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-2.9-5.4 2.9 1.1-6-4.5-4.2 6.1-.8z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M21 3 3 10.5l7 3.5 3.5 7z"/><path d="M21 3 10 14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
 </svg>
 
 <div class="col">
 <header>
   <canvas id="drip" aria-hidden="true"></canvas>
-  <a class="brand" href="./" aria-label="Atmos home"><img src="faces/blissful.svg" alt="" width="36" height="36"></a>
+  <a class="brand" href="./" aria-label="Atmos home"><img src="icons/mark.webp" alt="" width="42" height="42"></a>
   <form class="search" id="search" role="search" autocomplete="off">
     <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
     <input id="q" type="search" placeholder="Search a place" aria-label="Search places in India" enterkeyhint="search">
@@ -56,20 +69,32 @@
     <nav class="saved" id="saved" aria-label="Saved places"></nav>
     <section id="hero" aria-live="polite"><div class="skeleton"></div></section>
     <section id="hours"><div class="skeleton"></div></section>
-    <section id="days"></section>
+    <section id="air"></section>
     <section id="nearby"></section>
   </div>
-  <div class="mapbox" id="mapcard" data-view="map"><div id="map" aria-label="Map of air quality stations across India"></div><div class="legend" id="legend"></div></div>
+  <div class="mapbox" id="mapcard" data-view="map"><div id="map"></div><div class="legend" id="legend"></div></div>
   <div data-view="india">
+    <section id="far"></section>
     <section id="india"><div class="skeleton"></div></section>
     <section id="skill"></section>
     <footer class="foot">
-      <p>Readings from the <a href="https://waqi.info/">World Air Quality Index Project</a> (CPCB, state boards, partner networks). Forecast: <a href="https://atmosphere.copernicus.eu/">Copernicus CAMS</a> via <a href="https://open-meteo.com/">Open-Meteo</a>, CC BY 4.0. Map &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Faces: <a href="https://winkfold.akoder.xyz">Winkfold</a>, MIT.</p>
+      <p>Created by <a href="https://github.com/ManasDasri">Manas Dasari</a> and <a href="https://github.com/AnushreeKasturi">Anushree Kasturi</a>.</p>
+      <p>Readings from CPCB, state boards and partner networks, via <a href="https://openaq.org/">OpenAQ</a>. Forecast: <a href="https://atmosphere.copernicus.eu/">Copernicus CAMS</a> via <a href="https://open-meteo.com/">Open-Meteo</a>, CC BY 4.0. Outline: <a href="https://www.naturalearthdata.com/">Natural Earth</a>. Place names: <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0, modified) and Wikidata.</p>
+      <p>Not a government app, and not medical advice. <a href="privacy.html">Privacy</a></p>
       <p>AQI is India's CPCB scale, worked out from hourly PM2.5 and PM10 rather than the official 24-hour average. <a href="https://github.com/ManasDasri/Atmos">Source</a> · <a href="https://github.com/ManasDasri/Atmos/tree/main/research/placement">Sensor placement research</a></p>
     </footer>
   </div>
 </main>
 </div>
+
+<dialog class="sheet" id="tell" aria-label="Tell someone">
+  <div class="bar"><h2>Tell someone</h2><button class="icon close" type="button" aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+  <div class="pills" data-set="who" role="group" aria-label="Who for"></div>
+  <canvas width="1080" height="1350" role="img"></canvas>
+  <div class="pills" data-set="go" role="group" aria-label="Which time suits them"></div>
+  <div class="pills" data-set="lang" role="group" aria-label="Language"></div>
+  <button class="send" type="button">Send</button>
+</dialog>
 
 <nav class="tabs" aria-label="Views">
   <button type="button" data-tab="now" aria-current="page"><svg class="ic"><use href="#i-pin"/></svg>Here</button>
@@ -77,7 +102,6 @@
   <button type="button" data-tab="india"><svg class="ic"><use href="#i-india"/></svg>India</button>
 </nav>
 
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
